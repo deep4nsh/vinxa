@@ -19,7 +19,7 @@ import type {
   MeetingDetail,
   SuperAdmin,
 } from '@vinxa/shared';
-import { API_URL } from '@/lib/api';
+import { API_URL, authHeaders } from '@/lib/api';
 import { SendReportModal } from '@/components/SendReportModal';
 
 interface SuperAdminPortalProps {
@@ -52,8 +52,8 @@ export function SuperAdminPortal({ onOpenMeeting }: SuperAdminPortalProps) {
   const loadPortalData = async () => {
     try {
       const [saRes, mRes] = await Promise.all([
-        fetch(`${API_URL}/api/admin/super-admins`, { credentials: 'include' }),
-        fetch(`${API_URL}/api/admin/meetings`, { credentials: 'include' }),
+        fetch(`${API_URL}/api/admin/super-admins`, { credentials: 'include', headers: authHeaders() }),
+        fetch(`${API_URL}/api/admin/meetings`, { credentials: 'include', headers: authHeaders() }),
       ]);
       if (saRes.status === 401 || saRes.status === 403) {
         const err = await saRes.json().catch(() => ({}));
@@ -80,7 +80,7 @@ export function SuperAdminPortal({ onOpenMeeting }: SuperAdminPortalProps) {
     try {
       const res = await fetch(`${API_URL}/api/admin/super-admins`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
         credentials: 'include',
         body: JSON.stringify({
           email: emailInput.trim(),
@@ -107,6 +107,7 @@ export function SuperAdminPortal({ onOpenMeeting }: SuperAdminPortalProps) {
     try {
       await fetch(`${API_URL}/api/admin/super-admins/${id}`, {
         method: 'DELETE',
+        headers: authHeaders(),
         credentials: 'include',
       });
       await loadPortalData();
@@ -119,6 +120,7 @@ export function SuperAdminPortal({ onOpenMeeting }: SuperAdminPortalProps) {
     setBusy(true);
     try {
       const res = await fetch(`${API_URL}/api/admin/meetings/${meetingId}`, {
+        headers: authHeaders(),
         credentials: 'include',
       });
       if (res.ok) {
@@ -135,7 +137,7 @@ export function SuperAdminPortal({ onOpenMeeting }: SuperAdminPortalProps) {
     try {
       const res = await fetch(`${API_URL}/api/admin/meetings/${meetingId}/send-report`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
         credentials: 'include',
         body: JSON.stringify({}),
       });

@@ -13,12 +13,40 @@ export const API_URL =
 export const WS_URL =
   process.env.NEXT_PUBLIC_WS_URL || 'ws://localhost:4000';
 
+const SESSION_KEY = 'vinxa_session_token';
+
+export function getSessionToken(): string | null {
+  if (typeof window === 'undefined') return null;
+  const hash = window.location.hash || '';
+  if (hash.startsWith('#session=')) {
+    const token = decodeURIComponent(hash.slice('#session='.length));
+    if (token) {
+      window.localStorage.setItem(SESSION_KEY, token);
+    }
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    return token || null;
+  }
+  return window.localStorage.getItem(SESSION_KEY);
+}
+
+export function clearSessionToken(): void {
+  if (typeof window !== 'undefined') {
+    window.localStorage.removeItem(SESSION_KEY);
+  }
+}
+
+export function authHeaders(): Record<string, string> {
+  const token = getSessionToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, {
     ...init,
     credentials: 'include',
     headers: {
       ...(init?.body instanceof Blob ? {} : { 'Content-Type': 'application/json' }),
+      ...authHeaders(),
       ...init?.headers,
     },
   });
@@ -186,8 +214,10 @@ export const api = {
       googleConfigured: boolean;
     }>('/api/auth/me'),
 
-  logout: () =>
-    request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
+  logout: async () => {
+    clearSessionToken();
+    return request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' });
+  },
 
   sendCalendarNotify: (body: {
     to: string;

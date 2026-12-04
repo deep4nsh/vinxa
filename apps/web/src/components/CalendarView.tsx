@@ -22,7 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import type { AudioSourceMode, BotAttendee, BotSession, Meeting } from '@vinxa/shared';
-import { API_URL } from '@/lib/api';
+import { API_URL, authHeaders } from '@/lib/api';
 import { formatTime } from '@/lib/format';
 import { detectPlatformFromText } from '@/hooks/useAudioRecorder';
 import { SendReportModal } from '@/components/SendReportModal';
@@ -204,6 +204,7 @@ export function CalendarView({
     try {
       const res = await fetch(`${API_URL}/api/bot/sessions`, {
         credentials: 'include',
+        headers: authHeaders(),
       });
       if (res.ok) {
         const data = (await res.json()) as BotSession[];
@@ -233,7 +234,7 @@ export function CalendarView({
     try {
       const res = await fetch(`${API_URL}/api/bot/join`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
         credentials: 'include',
         body: JSON.stringify({
           meetingUrl: meetingUrl.trim(),
@@ -263,6 +264,7 @@ export function CalendarView({
     try {
       await fetch(`${API_URL}/api/bot/sessions/${botId}/leave`, {
         method: 'POST',
+        headers: authHeaders(),
         credentials: 'include',
       });
       await loadBotSessions();
@@ -277,6 +279,7 @@ export function CalendarView({
     try {
       const res = await fetch(`${API_URL}/api/bot/login`, {
         method: 'POST',
+        headers: authHeaders(),
         credentials: 'include',
       });
       const data = await res.json();
@@ -295,7 +298,7 @@ export function CalendarView({
     try {
       const res = await fetch(`${API_URL}/api/bot/sessions/${botId}/send-report`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
         credentials: 'include',
         body: JSON.stringify({}),
       });

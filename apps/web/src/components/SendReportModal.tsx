@@ -13,7 +13,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import type { BotAttendee } from '@vinxa/shared';
-import { API_URL } from '@/lib/api';
+import { API_URL, authHeaders } from '@/lib/api';
 
 interface SendReportModalProps {
   title: string;
@@ -74,7 +74,7 @@ export function SendReportModal({
     try {
       const res = await fetch(endpointUrl, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
         credentials: 'include',
         body: JSON.stringify({
           recipients: recipients.length > 0 ? recipients : undefined,
