@@ -1,6 +1,7 @@
 import { QAResponse } from '@vinxa/shared';
 import { config } from '../config.js';
 import { searchAllSegments } from '../db.js';
+import { enqueueGnaniRequest } from '../stt/gnani.js';
 
 export async function answerMeetingQuestion(question: string): Promise<QAResponse> {
   const hits = searchAllSegments(question, 12);
@@ -52,6 +53,29 @@ ${context}`;
   };
 
   const attempts: Array<() => Promise<string | null>> = [];
+  if ((mode === 'auto' || mode === 'gnani') && config.gnaniApiKey) {
+    attempts.push(() =>
+      enqueueGnaniRequest(async () => {
+        const res = await fetch('https://api.vachana.ai/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-API-Key-ID': config.gnaniApiKey,
+          },
+          body: JSON.stringify({
+            model: config.gnaniLlmModel,
+            temperature: 0.2,
+            messages: [{ role: 'user', content: prompt }],
+          }),
+        });
+        if (!res.ok) throw new Error(`Gnani LLM ${res.status}`);
+        const data = (await res.json()) as {
+          choices?: Array<{ message?: { content?: string } }>;
+        };
+        return data.choices?.[0]?.message?.content?.trim() || null;
+      })
+    );
+  }
   if ((mode === 'auto' || mode === 'gemini') && config.geminiApiKey) {
     attempts.push(async () => {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${config.geminiModel}:generateContent?key=${config.geminiApiKey}`;

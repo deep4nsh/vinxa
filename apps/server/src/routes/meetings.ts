@@ -37,6 +37,7 @@ import {
   getSessionUser,
   setSessionCookie,
 } from '../auth/google.js';
+import { enqueueGnaniRequest } from '../stt/gnani.js';
 
 export const meetingsRouter = Router();
 
@@ -45,21 +46,72 @@ meetingsRouter.get('/health', (_req, res) => {
     ok: true,
     sttProvider: config.deepgramApiKey
       ? 'deepgram'
-      : config.groqApiKey
-        ? 'groq-whisper-v3-turbo'
-        : config.whisperLiveUrl
-          ? 'whisperlive'
-          : 'browser-fallback',
-    llmProvider: config.geminiApiKey
-      ? 'gemini'
-      : config.openaiApiKey
-        ? 'openai'
+      : config.gnaniApiKey
+        ? 'gnani-prisma-v3'
         : config.groqApiKey
-          ? 'groq'
-          : config.ollamaBaseUrl
-            ? 'ollama'
-            : 'deterministic-fallback',
+          ? 'groq-whisper-v3-turbo'
+          : config.whisperLiveUrl
+            ? 'whisperlive'
+            : 'browser-fallback',
+    llmProvider: config.gnaniApiKey
+      ? 'gnani-evon-v3.5'
+      : config.geminiApiKey
+        ? 'gemini'
+        : config.openaiApiKey
+          ? 'openai'
+          : config.groqApiKey
+            ? 'groq'
+            : config.ollamaBaseUrl
+              ? 'ollama'
+              : 'deterministic-fallback',
+    ttsProvider: config.gnaniApiKey ? 'gnani-timbre-v2.5' : 'browser-speech',
   });
+});
+
+meetingsRouter.post('/tts', async (req, res) => {
+  const parsed = z
+    .object({
+      text: z.string().min(1).max(1500),
+      language: z.string().default('en-IN'),
+    })
+    .safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.flatten() });
+    return;
+  }
+  if (!config.gnaniApiKey) {
+    res.status(503).json({ error: 'Gnani TTS not configured' });
+    return;
+  }
+  try {
+    const audioBuf = await enqueueGnaniRequest(async () => {
+      const upstream = await fetch('https://api.vachana.ai/api/v1/tts/inference', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-API-Key-ID': config.gnaniApiKey,
+        },
+        body: JSON.stringify({
+          text: parsed.data.text,
+          model: config.gnaniTtsModel,
+          language: parsed.data.language === 'en' ? 'en-IN' : parsed.data.language,
+        }),
+      });
+      if (!upstream.ok) {
+        throw new Error(`Gnani TTS ${upstream.status}: ${await upstream.text()}`);
+      }
+      const ctype = upstream.headers.get('content-type') || 'audio/wav';
+      const arr = Buffer.from(await upstream.arrayBuffer());
+      return { ctype, arr };
+    });
+
+    res.setHeader('Content-Type', audioBuf.ctype);
+    res.send(audioBuf.arr);
+  } catch (err) {
+    res.status(502).json({
+      error: err instanceof Error ? err.message : 'TTS failed',
+    });
+  }
 });
 
 meetingsRouter.post('/meetings', (req, res) => {

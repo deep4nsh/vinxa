@@ -18,8 +18,10 @@ import {
   Send,
   Sparkles,
   Users,
+  Volume2,
 } from 'lucide-react';
 import type { MeetingDetail } from '@vinxa/shared';
+import { API_URL } from '@/lib/api';
 import { formatTime, getSpeakerBadgeClass } from '@/lib/format';
 
 export interface DriftItem {
@@ -66,8 +68,51 @@ export function NotesView({
   const [showWebhookBox, setShowWebhookBox] = useState(false);
   const [webhookStatus, setWebhookStatus] = useState<string | null>(null);
   const [copiedMd, setCopiedMd] = useState(false);
+  const [isSpeaking, setIsSpeaking] = useState(false);
 
   const notes = meeting.notes;
+
+  const handleListenSummary = async () => {
+    if (!notes?.summary) return;
+    if (isSpeaking) {
+      window.speechSynthesis?.cancel();
+      setIsSpeaking(false);
+      return;
+    }
+    setIsSpeaking(true);
+    try {
+      const res = await fetch(`${API_URL}/api/tts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          text: notes.summary,
+          language: meeting.language === 'auto' ? 'en-IN' : meeting.language,
+        }),
+      });
+      if (res.ok) {
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const audio = new Audio(url);
+        audio.onended = () => {
+          URL.revokeObjectURL(url);
+          setIsSpeaking(false);
+        };
+        audio.onerror = () => setIsSpeaking(false);
+        await audio.play();
+        return;
+      }
+    } catch {
+      // Fallback to browser SpeechSynthesis
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      const utter = new SpeechSynthesisUtterance(notes.summary);
+      utter.onend = () => setIsSpeaking(false);
+      utter.onerror = () => setIsSpeaking(false);
+      window.speechSynthesis.speak(utter);
+    } else {
+      setIsSpeaking(false);
+    }
+  };
 
   const handleCopyMarkdown = () => {
     if (!notes) return;
@@ -211,7 +256,14 @@ export function NotesView({
                 <Sparkles className="h-4 w-4 text-indigo-400" />
                 <span>Executive Summary</span>
               </div>
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  onClick={handleListenSummary}
+                  className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-xs text-zinc-200 hover:bg-zinc-700 transition print:hidden"
+                >
+                  <Volume2 className="h-3 w-3 text-indigo-400" />
+                  <span>{isSpeaking ? 'Stop Audio' : 'Listen'}</span>
+                </button>
                 <button
                   onClick={() => window.print()}
                   className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-xs text-zinc-200 hover:bg-zinc-700 transition print:hidden"

@@ -1,5 +1,6 @@
 import { config } from '../config.js';
 import { DeepgramStreamProvider } from './deepgram.js';
+import { GnaniSTTProvider } from './gnani.js';
 import { GroqWhisperProvider } from './groq-whisper.js';
 import { MockStreamProvider } from './mock.js';
 import { WhisperLiveProvider } from './whisper-live.js';
@@ -12,12 +13,31 @@ export function createSpeechProviderChain(
   const mode = config.sttProvider;
   const chain: SpeechProvider[] = [];
 
-  if (mode === 'groq') {
+  if (mode === 'gnani') {
+    if (config.gnaniApiKey) {
+      chain.push(
+        new GnaniSTTProvider(config.gnaniApiKey, config.gnaniSttModel, language, sourceType)
+      );
+    }
+    if (config.deepgramApiKey) {
+      chain.push(new DeepgramStreamProvider(config.deepgramApiKey, language, sourceType));
+    }
+  } else if (mode === 'groq') {
     if (config.groqApiKey) chain.push(new GroqWhisperProvider(config.groqApiKey, language, sourceType));
     if (config.deepgramApiKey) chain.push(new DeepgramStreamProvider(config.deepgramApiKey, language, sourceType));
+    if (config.gnaniApiKey) {
+      chain.push(
+        new GnaniSTTProvider(config.gnaniApiKey, config.gnaniSttModel, language, sourceType)
+      );
+    }
   } else {
     if ((mode === 'auto' || mode === 'deepgram') && config.deepgramApiKey) {
       chain.push(new DeepgramStreamProvider(config.deepgramApiKey, language, sourceType));
+    }
+    if ((mode === 'auto' || mode === 'gnani') && config.gnaniApiKey) {
+      chain.push(
+        new GnaniSTTProvider(config.gnaniApiKey, config.gnaniSttModel, language, sourceType)
+      );
     }
     if ((mode === 'auto' || mode === 'groq') && config.groqApiKey) {
       chain.push(new GroqWhisperProvider(config.groqApiKey, language, sourceType));

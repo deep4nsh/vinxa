@@ -7,6 +7,7 @@ import {
   TranscriptSegment,
 } from '@vinxa/shared';
 import { config } from '../config.js';
+import { enqueueGnaniRequest } from '../stt/gnani.js';
 
 const SYSTEM_PROMPT = `You are Vinxa, an AI meeting intelligence assistant.
 Analyze the provided meeting transcript and return valid JSON matching the exact schema.
@@ -224,6 +225,34 @@ function validateAndEnrichNotes(
   return MeetingNotesSchema.parse(notes);
 }
 
+async function callGnaniLLM(prompt: string): Promise<RawLLMNotes> {
+  return enqueueGnaniRequest(async () => {
+    const res = await fetch('https://api.vachana.ai/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-API-Key-ID': config.gnaniApiKey,
+      },
+      body: JSON.stringify({
+        model: config.gnaniLlmModel,
+        temperature: 0.2,
+        messages: [
+          { role: 'system', content: SYSTEM_PROMPT },
+          { role: 'user', content: prompt },
+        ],
+      }),
+    });
+    if (!res.ok) {
+      throw new Error(`Gnani LLM ${res.status}: ${await res.text()}`);
+    }
+    const data = (await res.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    const raw = data.choices?.[0]?.message?.content || '{}';
+    return RawLLMNotesSchema.parse(JSON.parse(stripJsonFences(raw)));
+  });
+}
+
 async function callOllama(prompt: string): Promise<RawLLMNotes> {
   const base = config.ollamaBaseUrl.replace(/\/v1\/?$/, '').replace(/\/$/, '');
   const res = await fetch(`${base}/api/chat`, {
@@ -272,6 +301,9 @@ ${formatTranscriptForLLM(input.segments)}`;
   let raw: RawLLMNotes | null = null;
 
   const attempts: Array<{ name: string; run: () => Promise<RawLLMNotes> }> = [];
+  if ((mode === 'auto' || mode === 'gnani') && config.gnaniApiKey) {
+    attempts.push({ name: 'gnani', run: () => callGnaniLLM(prompt) });
+  }
   if ((mode === 'auto' || mode === 'gemini') && config.geminiApiKey) {
     attempts.push({ name: 'gemini', run: () => callGemini(prompt) });
   }
