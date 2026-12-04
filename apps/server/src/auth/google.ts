@@ -106,17 +106,23 @@ export function getSessionUser(req: Request): (AuthUser & {
 
 export function setSessionCookie(res: Response, userId: string): void {
   const value = signSession(userId);
+  const isHttps = config.corsOrigin.startsWith('https://');
   res.cookie(COOKIE_NAME, value, {
     httpOnly: true,
-    sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
+    sameSite: isHttps ? 'none' : 'lax',
+    secure: isHttps,
     maxAge: 30 * 24 * 60 * 60 * 1000,
     path: '/',
   });
 }
 
 export function clearSessionCookie(res: Response): void {
-  res.clearCookie(COOKIE_NAME, { path: '/' });
+  const isHttps = config.corsOrigin.startsWith('https://');
+  res.clearCookie(COOKIE_NAME, {
+    path: '/',
+    sameSite: isHttps ? 'none' : 'lax',
+    secure: isHttps,
+  });
 }
 
 export function buildGoogleAuthUrl(): string {

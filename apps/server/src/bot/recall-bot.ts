@@ -78,7 +78,7 @@ export async function leaveRecallBot(botId: string): Promise<void> {
   updateBotSession(botId, { status: 'completed', endedAt: nowIso });
 
   await ensureBotMeetingNotes(session.meetingId).catch(() => {});
-  if (session.autoSendReport && session.attendees.length > 0) {
+  if (session.autoSendReport) {
     await sendMeetingReport({ botId }).catch(() => {});
   }
 }

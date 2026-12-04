@@ -576,7 +576,7 @@ export async function leavePlaywrightBot(botId: string): Promise<void> {
 
     try {
       await ensureBotMeetingNotes(session.meetingId);
-      if (session.autoSendReport && session.attendees.length > 0) {
+      if (session.autoSendReport) {
         await sendMeetingReport({ botId });
       }
     } catch (err) {

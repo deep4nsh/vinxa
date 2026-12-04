@@ -1,0 +1,67 @@
+services:
+  - type: web
+    name: vinxa-api
+    runtime: node
+    plan: starter
+    buildCommand: npm ci && npm run build --workspace=packages/shared && npm run build --workspace=apps/server && PLAYWRIGHT_BROWSERS_PATH=.playwright npx playwright install chromium
+    startCommand: PLAYWRIGHT_BROWSERS_PATH=.playwright npm run start --workspace=apps/server
+    healthCheckPath: /api/health
+    disk:
+      name: vinxa-data
+      mountPath: /opt/render/project/src/apps/server/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PLAYWRIGHT_BROWSERS_PATH
+        value: .playwright
+      - key: BOT_HEADLESS
+        value: "true"
+      - key: BOT_NAME
+        value: Escape Bot
+      - key: STT_PROVIDER
+        value: auto
+      - key: LLM_PROVIDER
+        value: auto
+      - key: ADAPTION_MODEL
+        value: stack/gemma-4-31b-it-1
+      - key: SUPER_ADMIN_EMAILS
+        value: deepansh.gup124@gmail.com
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: CORS_ORIGIN
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_REDIRECT_URI
+        sync: false
+      - key: DEEPGRAM_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GNANI_API_KEY
+        sync: false
+      - key: ADAPTION_API_KEY
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: REMINDER_FROM_EMAIL
+        value: Vinxa <onboarding@resend.dev>
+
+  - type: web
+    name: vinxa-web
+    runtime: node
+    plan: starter
+    buildCommand: npm ci && npm run build --workspace=packages/shared && npm run build --workspace=apps/web
+    startCommand: npm run start --workspace=apps/web
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NEXT_PUBLIC_APP_URL
+        sync: false
+      - key: NEXT_PUBLIC_API_URL
+        sync: false
+      - key: NEXT_PUBLIC_WS_URL
+        sync: false

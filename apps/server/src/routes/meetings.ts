@@ -20,6 +20,7 @@ import {
   updateMeeting,
 } from '../db.js';
 import { generateMeetingNotes } from '../ai/summarizer.js';
+import { sendMeetingReport } from '../bot/report.js';
 import { answerMeetingQuestion } from '../ai/qa.js';
 import { detectDecisionDrift } from '../ai/drift.js';
 import { closeMeetingSession } from '../ws/gateway.js';
@@ -278,6 +279,14 @@ meetingsRouter.post('/meetings/:id/stop', async (req, res) => {
       segments,
     });
     updateMeeting(meeting.id, { status: 'completed', notes });
+    if (segments.length > 0) {
+      void sendMeetingReport({
+        meetingId: meeting.id,
+        includeSuperAdmins: true,
+      }).catch((err) => {
+        console.warn('Auto-send meeting report skipped:', err);
+      });
+    }
   } catch (err) {
     console.error('Error generating notes:', err);
     updateMeeting(meeting.id, { status: 'failed' });

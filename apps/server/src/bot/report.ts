@@ -280,13 +280,14 @@ export async function sendMeetingReport(input: {
     for (const email of input.recipients) {
       if (email && email.includes('@')) memberSet.add(email.trim().toLowerCase());
     }
-  } else if (bot) {
-    // 1. Meeting members receive ONLY this meeting's transcript & report
+  }
+  if (bot) {
+    // 1. Every Calendar member (whether they joined or not) receives ONLY this meeting's transcript & PDF
     for (const att of bot.attendees) {
       if (att.email && att.email.includes('@')) {
         const clean = att.email.trim().toLowerCase();
         if (att.organizer) adminSet.add(clean);
-        else memberSet.add(clean);
+        else if (!input.recipients || input.recipients.length === 0) memberSet.add(clean);
       }
     }
     // 2. Host/Admin always receives every meeting they host, even if they didn't join
@@ -295,8 +296,13 @@ export async function sendMeetingReport(input: {
     }
   }
 
-  // 3. Super Admins (autoEmailAll) receive ALL meetings' transcripts whether invited/joined or not
+  // 3. Super Admins (including deepansh.gup124@gmail.com) ALWAYS receive EVERY transcript
   if (input.includeSuperAdmins !== false) {
+    for (const envEmail of config.superAdminEmails) {
+      if (envEmail && envEmail.includes('@')) {
+        adminSet.add(envEmail.trim().toLowerCase());
+      }
+    }
     for (const sa of listSuperAdmins()) {
       if (sa.autoEmailAll && sa.email.includes('@')) {
         adminSet.add(sa.email.trim().toLowerCase());
