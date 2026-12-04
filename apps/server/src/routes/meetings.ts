@@ -45,16 +45,20 @@ meetingsRouter.get('/health', (_req, res) => {
     ok: true,
     sttProvider: config.deepgramApiKey
       ? 'deepgram'
-      : config.whisperLiveUrl
-        ? 'whisperlive'
-        : 'browser-fallback',
+      : config.groqApiKey
+        ? 'groq-whisper-v3-turbo'
+        : config.whisperLiveUrl
+          ? 'whisperlive'
+          : 'browser-fallback',
     llmProvider: config.geminiApiKey
       ? 'gemini'
       : config.openaiApiKey
         ? 'openai'
-        : config.ollamaBaseUrl
-          ? 'ollama'
-          : 'deterministic-fallback',
+        : config.groqApiKey
+          ? 'groq'
+          : config.ollamaBaseUrl
+            ? 'ollama'
+            : 'deterministic-fallback',
   });
 });
 
@@ -480,18 +484,26 @@ meetingsRouter.post('/auth/logout', (_req, res) => {
 meetingsRouter.get('/calendar/events', async (req, res) => {
   try {
     const user = getSessionUser(req);
-    const [googleRes, icsEvents] = await Promise.all([
-      user
-        ? fetchGoogleCalendarEvents(user.id)
-        : Promise.resolve({ events: [], error: undefined }),
-      fetchUpcomingEvents().catch(() => []),
-    ]);
-    const merged = [...googleRes.events, ...icsEvents].sort(
-      (a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime()
-    );
+    const settings = getCalendarSettings();
+
+    // If a custom .ics link is configured, follow ONLY that calendar's events and times
+    if (settings.icsUrl) {
+      const icsEvents = await fetchUpcomingEvents();
+      res.json({
+        events: icsEvents,
+        googleConnected: Boolean(user),
+        source: 'ics',
+      });
+      return;
+    }
+
+    const googleRes = user
+      ? await fetchGoogleCalendarEvents(user.id)
+      : { events: [], error: undefined };
     res.json({
-      events: merged,
+      events: googleRes.events,
       googleConnected: Boolean(user),
+      source: user ? 'google' : 'none',
       error: googleRes.error,
     });
   } catch (err) {

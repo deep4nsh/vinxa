@@ -56,12 +56,13 @@ export class DeepgramStreamProvider implements SpeechProvider {
             if (!text) return;
 
             const words = alt?.words || [];
-            const rawSpeaker =
-              words.length > 0 && words[0].speaker !== undefined
-                ? `speaker_${words[0].speaker}`
-                : this.sourceType === 'microphone'
+            const num = words.length > 0 && words[0].speaker !== undefined ? Number(words[0].speaker) : 0;
+            const speakerId =
+              this.sourceType === 'tab'
+                ? `tab_speaker_${num}`
+                : num === 0
                   ? 'mic_you'
-                  : 'speaker_0';
+                  : `speaker_${num}`;
 
             const startTime =
               typeof msg.start === 'number'
@@ -74,10 +75,7 @@ export class DeepgramStreamProvider implements SpeechProvider {
 
             this.transcriptCb?.({
               text,
-              speakerId:
-                this.sourceType === 'microphone' && rawSpeaker === 'speaker_0'
-                  ? 'speaker_0'
-                  : rawSpeaker,
+              speakerId,
               startTime,
               endTime,
               isFinal: Boolean(msg.is_final),

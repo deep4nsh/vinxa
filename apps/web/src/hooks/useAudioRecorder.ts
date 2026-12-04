@@ -48,6 +48,21 @@ export function detectPlatformFromText(text?: string | null): DetectedPlatform |
   return null;
 }
 
+export function extractMeetingTitleFromTabLabel(label?: string | null): string | null {
+  if (!label) return null;
+  let clean = label.trim();
+  // Ignore generic browser stream IDs like "tab:123:456" or "window:..."
+  if (/^(tab|screen|window):/i.test(clean)) return null;
+  clean = clean
+    .replace(/^Meet\s*[-–—]\s*/i, '')
+    .replace(/\s*[-–—|]\s*(Google Meet|Zoom|Microsoft Teams)$/i, '')
+    .trim();
+  if (!clean || /^(Google Meet|Zoom|Microsoft Teams)$/i.test(clean)) {
+    return null;
+  }
+  return clean;
+}
+
 export function useAudioRecorder() {
   const [isRecording, setIsRecording] = useState(false);
   const [audioLevel, setAudioLevel] = useState(0);
@@ -81,6 +96,10 @@ export function useAudioRecorder() {
       language: string;
       onTranscript: (segment: TranscriptSegment) => void;
       onLiveInsight?: (insight: LiveInsight) => void;
+      onTabDetected?: (info: {
+        platform: DetectedPlatform;
+        tabTitle: string | null;
+      }) => void;
       onTrackEnded?: () => void;
     }) => {
       setError(null);
@@ -118,7 +137,11 @@ export function useAudioRecorder() {
             detectPlatformFromText(vLabel) ||
             detectPlatformFromText(aLabel) ||
             'Browser Tab';
+          const tabTitle =
+            extractMeetingTitleFromTabLabel(vLabel) ||
+            extractMeetingTitleFromTabLabel(aLabel);
           setDetectedPlatform(platform);
+          opts.onTabDetected?.({ platform, tabTitle });
 
           // Discard video tracks immediately; we only need audio
           for (const vTrack of tabStream.getVideoTracks()) {

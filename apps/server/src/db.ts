@@ -325,7 +325,9 @@ export function addTranscriptSegment(segment: Omit<TranscriptSegment, 'speakerNa
   const defaultName =
     segment.speakerId === 'mic_you'
       ? 'You'
-      : segment.speakerId.replace(/^speaker_(\d+)$/, (_, n) => `Speaker ${Number(n) + 1}`);
+      : segment.speakerId.startsWith('tab_speaker_')
+        ? `Remote ${Number(segment.speakerId.replace('tab_speaker_', '')) + 1}`
+        : segment.speakerId.replace(/^speaker_(\d+)$/, (_, n) => `Speaker ${Number(n) + 1}`);
 
   const speaker = ensureSpeaker(
     segment.meetingId,

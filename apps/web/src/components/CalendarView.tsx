@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Bell,
   Calendar as CalendarIcon,
@@ -175,10 +175,16 @@ export function CalendarView({
   const [selectedEvent, setSelectedEvent] = useState<CalendarEventItem | null>(
     null
   );
-  const [activeCluster, setActiveCluster] = useState<DayCluster | null>(null);
+  const [activeClusterKey, setActiveClusterKey] = useState<{
+    dayIso: string;
+    clusterId: string;
+  } | null>(null);
   const [draftIcs, setDraftIcs] = useState(icsUrl);
   const [draftEmail, setDraftEmail] = useState(reminderEmail);
   const [draftLead, setDraftLead] = useState(leadMinutes);
+  const [selectedProvider, setSelectedProvider] = useState<
+    'outlook' | 'apple' | 'other' | null
+  >(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -219,7 +225,13 @@ export function CalendarView({
     });
   }, [miniMonthCursor]);
 
-  const today = new Date();
+  const [today, setToday] = useState<Date>(() => new Date());
+
+  useEffect(() => {
+    const t = setInterval(() => setToday(new Date()), 30_000);
+    return () => clearInterval(t);
+  }, []);
+
   const nowHours = today.getHours() + today.getMinutes() / 60;
   const nowTopPx =
     nowHours >= 8 && nowHours <= 22 ? (nowHours - 8) * 64 : null;
@@ -255,6 +267,23 @@ export function CalendarView({
     () => meetings.filter((m) => isSameDay(new Date(m.startedAt), selectedDate)),
     [meetings, selectedDate]
   );
+
+  const activeCluster = useMemo(() => {
+    if (!activeClusterKey) return null;
+    const targetDay = new Date(activeClusterKey.dayIso);
+    const dayEvs = events.filter((ev) =>
+      isSameDay(new Date(ev.startTime), targetDay)
+    );
+    const dayMtgs = meetings.filter((m) =>
+      isSameDay(new Date(m.startedAt), targetDay)
+    );
+    const clusters = groupDayClusters(dayEvs, dayMtgs);
+    return (
+      clusters.find((c) => c.id === activeClusterKey.clusterId) ||
+      clusters.find((c) => c.items.length > 1) ||
+      null
+    );
+  }, [activeClusterKey, events, meetings]);
 
   return (
     <div className="relative flex flex-1 flex-col overflow-hidden bg-zinc-950">
@@ -302,7 +331,28 @@ export function CalendarView({
             </button>
           </div>
 
-          {googleConnected ? (
+          {icsUrl ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-500/40 bg-indigo-500/15 px-2.5 py-1 text-[11px] font-medium text-indigo-200">
+              <CheckCircle2 className="h-3 w-3 text-indigo-400" />
+              <span>Following Custom Calendar (.ics)</span>
+              {googleConnected && (
+                <button
+                  onClick={async () => {
+                    setDraftIcs('');
+                    await onSaveSettings({
+                      icsUrl: '',
+                      reminderEmail: draftEmail,
+                      leadMinutes: draftLead,
+                    });
+                  }}
+                  className="ml-1 underline hover:text-white"
+                  title="Clear .ics link and switch back to Google Calendar"
+                >
+                  Use Google
+                </button>
+              )}
+            </span>
+          ) : googleConnected ? (
             <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-300">
               <CheckCircle2 className="h-3 w-3" />
               <span>Google Calendar Synced</span>
@@ -462,13 +512,13 @@ export function CalendarView({
         </div>
       )}
 
-      {/* Collapsible Settings Drawer */}
+      {/* Collapsible Settings & Provider Picker Drawer */}
       {showSettings && (
-        <div className="border-b border-zinc-800 bg-zinc-900/80 px-6 py-4">
-          <div className="mx-auto max-w-4xl space-y-3">
+        <div className="border-b border-zinc-800 bg-zinc-900/80 px-6 py-5">
+          <div className="mx-auto max-w-4xl space-y-4">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold uppercase tracking-wider text-zinc-300">
-                Reminder & Secondary Calendar Settings
+                Connect a Calendar Provider
               </span>
               <button
                 onClick={() => setShowSettings(false)}
@@ -478,19 +528,209 @@ export function CalendarView({
               </button>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div>
-                <label className="mb-1 block text-[11px] text-zinc-400">
-                  Optional .ics Feed URL (Outlook / Apple / Secondary)
-                </label>
-                <input
-                  value={draftIcs}
-                  onChange={(e) => setDraftIcs(e.target.value)}
-                  placeholder="https://calendar.google.com/.../basic.ics"
-                  className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-white outline-none focus:border-indigo-500"
-                />
+            {/* Branded Calendar Provider Buttons */}
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {/* Google Calendar */}
+              <a
+                href={`${API_URL}/api/auth/google`}
+                onClick={async (e) => {
+                  if (googleConnected && icsUrl) {
+                    e.preventDefault();
+                    setDraftIcs('');
+                    await onSaveSettings({
+                      icsUrl: '',
+                      reminderEmail: draftEmail,
+                      leadMinutes: draftLead,
+                    });
+                    setSelectedProvider(null);
+                    setStatusMsg('Switched to Google Calendar.');
+                  }
+                }}
+                className={`flex items-center gap-3 rounded-xl border p-3.5 text-left transition ${
+                  googleConnected && !icsUrl
+                    ? 'border-emerald-500/50 bg-emerald-500/10'
+                    : 'border-zinc-700 bg-zinc-950/80 hover:border-indigo-500/50 hover:bg-zinc-900'
+                }`}
+              >
+                <svg className="h-7 w-7 shrink-0" viewBox="0 0 24 24">
+                  <path
+                    fill="#4285F4"
+                    d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                  />
+                  <path
+                    fill="#34A853"
+                    d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                  />
+                  <path
+                    fill="#FBBC05"
+                    d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
+                  />
+                  <path
+                    fill="#EA4335"
+                    d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+                  />
+                </svg>
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-white">
+                    Google Calendar
+                  </div>
+                  <div className="text-[10px] text-zinc-400">
+                    {googleConnected && !icsUrl
+                      ? 'Connected'
+                      : googleConnected
+                        ? 'Click to switch'
+                        : '1-click OAuth'}
+                  </div>
+                </div>
+              </a>
+
+              {/* Microsoft Outlook */}
+              <button
+                type="button"
+                onClick={() =>
+                  setSelectedProvider((p) => (p === 'outlook' ? null : 'outlook'))
+                }
+                className={`flex items-center gap-3 rounded-xl border p-3.5 text-left transition ${
+                  selectedProvider === 'outlook'
+                    ? 'border-sky-500 bg-sky-500/10'
+                    : 'border-zinc-700 bg-zinc-950/80 hover:border-sky-500/50 hover:bg-zinc-900'
+                }`}
+              >
+                <svg className="h-7 w-7 shrink-0" viewBox="0 0 24 24">
+                  <path fill="#0078D4" d="M2 5.5L13 3v18L2 18.5v-13z" />
+                  <path
+                    fill="#28A8EA"
+                    d="M13 6h9v12h-9V6z"
+                    opacity="0.85"
+                  />
+                  <circle cx="7.5" cy="12" r="2.8" fill="#fff" />
+                </svg>
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-white">
+                    Microsoft Outlook
+                  </div>
+                  <div className="text-[10px] text-zinc-400">
+                    Office 365 & Live
+                  </div>
+                </div>
+              </button>
+
+              {/* Apple iCloud Calendar */}
+              <button
+                type="button"
+                onClick={() =>
+                  setSelectedProvider((p) => (p === 'apple' ? null : 'apple'))
+                }
+                className={`flex items-center gap-3 rounded-xl border p-3.5 text-left transition ${
+                  selectedProvider === 'apple'
+                    ? 'border-rose-500 bg-rose-500/10'
+                    : 'border-zinc-700 bg-zinc-950/80 hover:border-rose-500/50 hover:bg-zinc-900'
+                }`}
+              >
+                <svg className="h-7 w-7 shrink-0" viewBox="0 0 24 24">
+                  <rect width="20" height="20" x="2" y="2" rx="4" fill="#fff" />
+                  <rect width="20" height="6" x="2" y="2" rx="4" fill="#EF4444" />
+                  <text
+                    x="12"
+                    y="18"
+                    textAnchor="middle"
+                    fontSize="9"
+                    fontWeight="bold"
+                    fill="#18181b"
+                  >
+                    31
+                  </text>
+                </svg>
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-white">
+                    Apple Calendar
+                  </div>
+                  <div className="text-[10px] text-zinc-400">iCloud Sync</div>
+                </div>
+              </button>
+
+              {/* Notion / Cal.com / Other */}
+              <button
+                type="button"
+                onClick={() =>
+                  setSelectedProvider((p) => (p === 'other' ? null : 'other'))
+                }
+                className={`flex items-center gap-3 rounded-xl border p-3.5 text-left transition ${
+                  selectedProvider === 'other'
+                    ? 'border-indigo-500 bg-indigo-500/10'
+                    : 'border-zinc-700 bg-zinc-950/80 hover:border-indigo-500/50 hover:bg-zinc-900'
+                }`}
+              >
+                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-indigo-600/20 text-indigo-300">
+                  <CalendarIcon className="h-4 w-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-white">
+                    Notion / Cal.com
+                  </div>
+                  <div className="text-[10px] text-zinc-400">
+                    Any .ics Calendar
+                  </div>
+                </div>
+              </button>
+            </div>
+
+            {/* Guided step only when user clicks Outlook / Apple / Other */}
+            {selectedProvider && (
+              <div className="rounded-xl border border-zinc-700 bg-zinc-950/90 p-3.5 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-300">
+                  <span>
+                    {selectedProvider === 'outlook'
+                      ? 'In Outlook Calendar → Settings → Shared calendars → Publish a calendar → Copy ICS link:'
+                      : selectedProvider === 'apple'
+                        ? 'In iCloud Calendar → Share icon next to calendar → Public Calendar → Copy Link:'
+                        : 'Paste the calendar subscription (.ics) link from Notion, Cal.com, or Fastmail:'}
+                  </span>
+                  <a
+                    href={
+                      selectedProvider === 'outlook'
+                        ? 'https://outlook.live.com/calendar/0/options/calendar/SharedCalendars'
+                        : selectedProvider === 'apple'
+                          ? 'https://www.icloud.com/calendar/'
+                          : 'https://app.cal.com/'
+                    }
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-indigo-400 hover:underline"
+                  >
+                    <span>Open {selectedProvider}</span>
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    value={draftIcs}
+                    onChange={(e) => setDraftIcs(e.target.value)}
+                    placeholder="Paste calendar link here..."
+                    className="flex-1 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs text-white outline-none focus:border-indigo-500"
+                  />
+                  <button
+                    onClick={async () => {
+                      await onSaveSettings({
+                        icsUrl: draftIcs,
+                        reminderEmail: draftEmail,
+                        leadMinutes: draftLead,
+                      });
+                      setStatusMsg('Calendar connected & synced!');
+                      setSelectedProvider(null);
+                      setTimeout(() => setStatusMsg(null), 3000);
+                    }}
+                    className="rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
+                  >
+                    Connect
+                  </button>
+                </div>
               </div>
-              <div>
+            )}
+
+            {/* Reminder Preferences */}
+            <div className="flex flex-wrap items-end gap-3 border-t border-zinc-800 pt-3">
+              <div className="min-w-[200px] flex-1">
                 <label className="mb-1 block text-[11px] text-zinc-400">
                   Reminder Email
                 </label>
@@ -502,9 +742,9 @@ export function CalendarView({
                   className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-white outline-none focus:border-indigo-500"
                 />
               </div>
-              <div>
+              <div className="w-36">
                 <label className="mb-1 block text-[11px] text-zinc-400">
-                  Notify Before Call (min)
+                  Notify Before (min)
                 </label>
                 <input
                   type="number"
@@ -515,9 +755,6 @@ export function CalendarView({
                   className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-white outline-none focus:border-indigo-500"
                 />
               </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
               <button
                 onClick={async () => {
                   await onSaveSettings({
@@ -525,12 +762,12 @@ export function CalendarView({
                     reminderEmail: draftEmail,
                     leadMinutes: draftLead,
                   });
-                  setStatusMsg('Settings saved & calendar synced.');
+                  setStatusMsg('Reminder preferences saved.');
                   setTimeout(() => setStatusMsg(null), 3000);
                 }}
                 className="rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
               >
-                Save Settings
+                Save Preferences
               </button>
               <button
                 onClick={async () => {
@@ -542,7 +779,7 @@ export function CalendarView({
                 className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs text-zinc-200 hover:bg-zinc-700"
               >
                 <Bell className="h-3.5 w-3.5" />
-                <span>Enable Browser Alerts</span>
+                <span>Browser Alerts</span>
               </button>
               {statusMsg && (
                 <span className="text-xs text-indigo-300">{statusMsg}</span>
@@ -720,7 +957,10 @@ export function CalendarView({
                       key={cluster.id}
                       onClick={() => {
                         if (extraCount > 0) {
-                          setActiveCluster(cluster);
+                          setActiveClusterKey({
+                            dayIso: selectedDate.toISOString(),
+                            clusterId: cluster.id,
+                          });
                         } else if (isEvent && first.event) {
                           setSelectedEvent(first.event);
                         } else if (first.meeting) {
@@ -942,7 +1182,10 @@ export function CalendarView({
                           key={cluster.id}
                           onClick={() => {
                             if (extraCount > 0) {
-                              setActiveCluster(cluster);
+                              setActiveClusterKey({
+                                dayIso: day.toISOString(),
+                                clusterId: cluster.id,
+                              });
                             } else if (isEvent && first.event) {
                               setSelectedEvent(first.event);
                             } else if (first.meeting) {
@@ -1090,7 +1333,7 @@ export function CalendarView({
                 {activeCluster.items.length} Meetings in This Slot
               </div>
               <button
-                onClick={() => setActiveCluster(null)}
+                onClick={() => setActiveClusterKey(null)}
                 className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800 hover:text-white"
               >
                 <X className="h-4 w-4" />
@@ -1127,7 +1370,7 @@ export function CalendarView({
                       </div>
                       <button
                         onClick={() => {
-                          setActiveCluster(null);
+                          setActiveClusterKey(null);
                           onStartRecording(ev.title, 'both');
                         }}
                         className="shrink-0 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-indigo-500"
@@ -1144,7 +1387,7 @@ export function CalendarView({
                     <button
                       key={item.id}
                       onClick={() => {
-                        setActiveCluster(null);
+                        setActiveClusterKey(null);
                         onSelectMeeting(m.id);
                       }}
                       className="flex w-full items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-left hover:bg-emerald-500/20 transition"

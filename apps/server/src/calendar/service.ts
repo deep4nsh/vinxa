@@ -63,7 +63,7 @@ export async function fetchUpcomingEvents(): Promise<CalendarEvent[]> {
     throw new Error(`Failed to fetch calendar ICS (${res.status})`);
   }
   const text = await res.text();
-  return parseIcsEvents(text, 48);
+  return parseIcsEvents(text, 14);
 }
 
 export async function fetchGoogleCalendarEvents(userId: string): Promise<{

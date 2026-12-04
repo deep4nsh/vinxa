@@ -53,6 +53,15 @@ export const api = {
 
   getMeeting: (id: string) => request<MeetingDetail>(`/api/meetings/${id}`),
 
+  updateMeeting: (
+    id: string,
+    body: { title?: string; agenda?: string | null }
+  ) =>
+    request<Meeting>(`/api/meetings/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
   deleteMeeting: (id: string) =>
     request<{ deleted: boolean }>(`/api/meetings/${id}`, { method: 'DELETE' }),
 

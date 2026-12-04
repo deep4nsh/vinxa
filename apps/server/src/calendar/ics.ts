@@ -52,7 +52,7 @@ function unescapeIcsText(text: string): string {
     .trim();
 }
 
-export function parseIcsEvents(icsContent: string, windowHours = 48): CalendarEvent[] {
+export function parseIcsEvents(icsContent: string, windowDays = 14): CalendarEvent[] {
   const lines = unfoldIcsLines(icsContent);
   const events: CalendarEvent[] = [];
   let inEvent = false;
@@ -64,8 +64,8 @@ export function parseIcsEvents(icsContent: string, windowHours = 48): CalendarEv
   let description = '';
 
   const now = Date.now();
-  const minMs = now - 15 * 60 * 1000; // include meetings that started up to 15m ago
-  const maxMs = now + windowHours * 60 * 60 * 1000;
+  const minMs = now - windowDays * 24 * 60 * 60 * 1000;
+  const maxMs = now + windowDays * 24 * 60 * 60 * 1000;
 
   for (const line of lines) {
     if (line === 'BEGIN:VEVENT') {

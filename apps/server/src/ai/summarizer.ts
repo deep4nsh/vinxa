@@ -253,6 +253,13 @@ ${formatTranscriptForLLM(input.segments)}`;
         config.openaiModel,
         prompt
       );
+    } else if ((mode === 'auto' || mode === 'groq') && config.groqApiKey) {
+      raw = await callOpenAICompatible(
+        'https://api.groq.com/openai/v1',
+        config.groqApiKey,
+        config.groqModel,
+        prompt
+      );
     } else if ((mode === 'auto' || mode === 'ollama') && config.ollamaBaseUrl) {
       raw = await callOpenAICompatible(
         config.ollamaBaseUrl,

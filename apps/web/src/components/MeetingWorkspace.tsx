@@ -105,6 +105,8 @@ export function MeetingWorkspace() {
   const [nextUpcomingEvent, setNextUpcomingEvent] = useState<{
     title: string;
     startTime: string;
+    endTime: string | null;
+    isOngoing: boolean;
     platform: string | null;
   } | null>(null);
   const [autoTitleSource, setAutoTitleSource] = useState<string | null>(null);
@@ -170,6 +172,8 @@ export function MeetingWorkspace() {
         setNextUpcomingEvent({
           title: nextEv.title,
           startTime: nextEv.startTime,
+          endTime: nextEv.endTime,
+          isOngoing: new Date(nextEv.startTime).getTime() <= nowMs,
           platform,
         });
         if (activeOrNext) {
@@ -180,6 +184,11 @@ export function MeetingWorkspace() {
             );
             return activeOrNext.title;
           });
+          if (activeOrNext.description) {
+            setAgendaInput((prev) =>
+              prev.trim() ? prev : activeOrNext.description || ''
+            );
+          }
         }
       } else {
         setNextUpcomingEvent(null);
@@ -225,7 +234,56 @@ export function MeetingWorkspace() {
         'Google Sign-In needs GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in .env (guest mode still works!).'
       );
     }
-  }, [loadMeetings]);
+  }, [loadMeetings, refreshCalendar]);
+
+  // Real-time background sync: refresh meetings every 10s, calendar every 30s, and update active/next event every 15s
+  useEffect(() => {
+    const meetingsTimer = setInterval(() => {
+      loadMeetings(searchQuery);
+    }, 10_000);
+
+    const calendarTimer = setInterval(() => {
+      if (authUser || icsUrl) {
+        refreshCalendar();
+      }
+    }, activeTab === 'calendar' ? 10_000 : 30_000);
+
+    const clockTimer = setInterval(() => {
+      const nowMs = Date.now();
+      const activeOrNext = calendarEvents.find((ev) => {
+        const startMs = new Date(ev.startTime).getTime();
+        const endMs = ev.endTime
+          ? new Date(ev.endTime).getTime()
+          : startMs + 60 * 60 * 1000;
+        return endMs >= nowMs && startMs <= nowMs + 30 * 60 * 1000;
+      });
+      const nextEv =
+        activeOrNext ||
+        calendarEvents.find(
+          (ev) => new Date(ev.startTime).getTime() >= nowMs - 15 * 60 * 1000
+        );
+      if (nextEv) {
+        const platform = detectPlatformFromText(
+          `${nextEv.meetingUrl || ''} ${nextEv.title} ${nextEv.description || ''}`
+        );
+        setNextUpcomingEvent({
+          title: nextEv.title,
+          startTime: nextEv.startTime,
+          endTime: nextEv.endTime,
+          isOngoing: new Date(nextEv.startTime).getTime() <= nowMs,
+          platform,
+        });
+      } else {
+        setNextUpcomingEvent(null);
+      }
+    }, 15_000);
+
+    return () => {
+      clearInterval(meetingsTimer);
+      clearInterval(calendarTimer);
+      clearInterval(clockTimer);
+    };
+  }, [activeTab, authUser, calendarEvents, icsUrl, loadMeetings, refreshCalendar, searchQuery]);
 
   useEffect(() => {
     if (!recorder.isRecording) return;
@@ -310,6 +368,12 @@ export function MeetingWorkspace() {
           setTimeout(() => {
             setPopupInsight((curr) => (curr?.id === insight.id ? null : curr));
           }, 4500);
+        },
+        onTabDetected: ({ tabTitle }) => {
+          if (tabTitle && !(overrideTitle ?? titleInput).trim()) {
+            setTitleInput(tabTitle);
+            api.updateMeeting(created.id, { title: tabTitle }).catch(() => {});
+          }
         },
         onTrackEnded: () => {
           handleStopRecording(created.id);
@@ -597,7 +661,14 @@ export function MeetingWorkspace() {
                       {m.title}
                     </div>
                     <div className="mt-0.5 flex items-center gap-2 text-[11px] text-zinc-500">
-                      <span>{formatTime(m.durationSec)}</span>
+                      {m.id === activeMeetingId && recorder.isRecording ? (
+                        <span className="inline-flex items-center gap-1 font-mono text-rose-400">
+                          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-rose-500" />
+                          {formatTime(elapsedSec)}
+                        </span>
+                      ) : (
+                        <span>{formatTime(m.durationSec)}</span>
+                      )}
                       <span>•</span>
                       <span className="capitalize">{m.status}</span>
                     </div>
@@ -1288,7 +1359,14 @@ export function MeetingWorkspace() {
               {nextUpcomingEvent && (
                 <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-950/80 px-4 py-2.5 text-xs">
                   <div className="min-w-0">
-                    <span className="text-zinc-400">Next on calendar: </span>
+                    {nextUpcomingEvent.isOngoing ? (
+                      <span className="inline-flex items-center gap-1.5 font-medium text-emerald-400">
+                        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
+                        Happening now:{' '}
+                      </span>
+                    ) : (
+                      <span className="text-zinc-400">Next on calendar: </span>
+                    )}
                     <span className="font-semibold text-white">
                       {nextUpcomingEvent.title}
                     </span>
