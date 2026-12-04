@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Bell,
+  Bot,
   Calendar as CalendarIcon,
   CheckCircle2,
   ChevronDown,
@@ -13,11 +14,14 @@ import {
   Mail,
   Radio,
   RefreshCw,
+  Send,
   Settings,
+  Square,
+  Users,
   Video,
   X,
 } from 'lucide-react';
-import type { AudioSourceMode, Meeting } from '@vinxa/shared';
+import type { AudioSourceMode, BotAttendee, BotSession, Meeting } from '@vinxa/shared';
 import { API_URL } from '@/lib/api';
 import { formatTime } from '@/lib/format';
 import { detectPlatformFromText } from '@/hooks/useAudioRecorder';
@@ -29,6 +33,7 @@ export interface CalendarEventItem {
   endTime: string | null;
   meetingUrl: string | null;
   description: string | null;
+  attendees?: BotAttendee[];
 }
 
 interface CalendarViewProps {
@@ -187,6 +192,104 @@ export function CalendarView({
   >(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [botSessions, setBotSessions] = useState<BotSession[]>([]);
+  const [botUrlInput, setBotUrlInput] = useState('');
+  const [botTitleInput, setBotTitleInput] = useState('');
+  const [botBusy, setBotBusy] = useState(false);
+  const [botBanner, setBotBanner] = useState<string | null>(null);
+
+  const loadBotSessions = async () => {
+    try {
+      const res = await fetch(`${API_URL}/api/bot/sessions`, {
+        credentials: 'include',
+      });
+      if (res.ok) {
+        const data = (await res.json()) as BotSession[];
+        setBotSessions(data);
+      }
+    } catch {
+      // Ignore transient poll errors
+    }
+  };
+
+  useEffect(() => {
+    void loadBotSessions();
+    const timer = setInterval(() => {
+      void loadBotSessions();
+    }, 4000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const handleSendBot = async (
+    meetingUrl: string,
+    title?: string,
+    attendees?: BotAttendee[]
+  ) => {
+    if (!meetingUrl.trim()) return;
+    setBotBusy(true);
+    setBotBanner(null);
+    try {
+      const res = await fetch(`${API_URL}/api/bot/join`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          meetingUrl: meetingUrl.trim(),
+          title: title?.trim() || undefined,
+          attendees: attendees || [],
+          autoSendReport: true,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setBotBanner(data?.error?.formErrors?.[0] || data?.error || 'Failed to launch bot');
+        return;
+      }
+      setBotUrlInput('');
+      setBotTitleInput('');
+      setBotBanner(`Bot joining "${data.title}"…`);
+      await loadBotSessions();
+    } catch (err) {
+      setBotBanner(err instanceof Error ? err.message : 'Failed to launch bot');
+    } finally {
+      setBotBusy(false);
+    }
+  };
+
+  const handleLeaveBot = async (botId: string) => {
+    setBotBusy(true);
+    try {
+      await fetch(`${API_URL}/api/bot/sessions/${botId}/leave`, {
+        method: 'POST',
+        credentials: 'include',
+      });
+      await loadBotSessions();
+      await onRefresh();
+    } finally {
+      setBotBusy(false);
+    }
+  };
+
+  const handleSendBotReport = async (botId: string) => {
+    setBotBusy(true);
+    try {
+      const res = await fetch(`${API_URL}/api/bot/sessions/${botId}/send-report`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({}),
+      });
+      const data = await res.json();
+      if (data.sent) {
+        setBotBanner(`Report sent to: ${data.recipients.join(', ')}`);
+      } else {
+        setBotBanner(data.note || 'Report preview generated.');
+      }
+      await loadBotSessions();
+    } finally {
+      setBotBusy(false);
+    }
+  };
 
   const weekStart = useMemo(() => startOfWeek(selectedDate), [selectedDate]);
 
@@ -819,6 +922,11 @@ export function CalendarView({
                   hour: '2-digit',
                   minute: '2-digit',
                 })}`}
+              {selectedEvent.attendees && selectedEvent.attendees.length > 0 && (
+                <span className="ml-2 inline-flex items-center gap-1 text-indigo-300">
+                  • <Users className="h-3 w-3" /> {selectedEvent.attendees.length} members
+                </span>
+              )}
             </div>
           </div>
 
@@ -833,15 +941,31 @@ export function CalendarView({
               </button>
             )}
             {selectedEvent.meetingUrl && (
-              <a
-                href={selectedEvent.meetingUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800"
-              >
-                <ExternalLink className="h-3.5 w-3.5" />
-                <span>Join Call</span>
-              </a>
+              <>
+                <a
+                  href={selectedEvent.meetingUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  <span>Join Call</span>
+                </a>
+                <button
+                  disabled={botBusy}
+                  onClick={() =>
+                    handleSendBot(
+                      selectedEvent.meetingUrl!,
+                      selectedEvent.title,
+                      selectedEvent.attendees
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                >
+                  <Bot className="h-3.5 w-3.5" />
+                  <span>Send Bot</span>
+                </button>
+              </>
             )}
             <button
               onClick={() => onStartRecording(selectedEvent.title, 'both')}
@@ -859,6 +983,125 @@ export function CalendarView({
           </div>
         </div>
       )}
+
+      {/* Meet Bot Quick Bar & Active Sessions */}
+      <div className="border-b border-zinc-800/80 bg-zinc-900/50 px-6 py-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-400">
+            <Bot className="h-4 w-4" />
+            <span>Meet Bot</span>
+          </div>
+          <input
+            type="url"
+            value={botUrlInput}
+            onChange={(e) => setBotUrlInput(e.target.value)}
+            placeholder="Paste Google Meet URL (https://meet.google.com/...)"
+            className="min-w-[260px] flex-1 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-500 focus:outline-none"
+          />
+          <input
+            type="text"
+            value={botTitleInput}
+            onChange={(e) => setBotTitleInput(e.target.value)}
+            placeholder="Meeting title (optional)"
+            className="w-44 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-500 focus:outline-none"
+          />
+          <button
+            disabled={botBusy || !botUrlInput.trim()}
+            onClick={() => handleSendBot(botUrlInput, botTitleInput)}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+          >
+            <Bot className="h-3.5 w-3.5" />
+            <span>Send Bot to Meet</span>
+          </button>
+          {botBanner && (
+            <span className="text-xs text-emerald-300">{botBanner}</span>
+          )}
+        </div>
+
+        {botSessions.length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-2">
+            {botSessions.slice(0, 6).map((b) => {
+              const isActive =
+                b.status === 'starting' ||
+                b.status === 'joining' ||
+                b.status === 'waiting_room' ||
+                b.status === 'in_call';
+              return (
+                <div
+                  key={b.id}
+                  className="flex flex-wrap items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-xs"
+                >
+                  <span className="font-medium text-white">{b.title}</span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                      b.status === 'in_call'
+                        ? 'bg-emerald-500/20 text-emerald-300'
+                        : b.status === 'failed'
+                          ? 'bg-rose-500/20 text-rose-300'
+                          : isActive
+                            ? 'bg-amber-500/20 text-amber-300'
+                            : 'bg-zinc-800 text-zinc-300'
+                    }`}
+                  >
+                    {b.status.replace('_', ' ')}
+                  </span>
+                  {b.participants.length > 0 && (
+                    <span
+                      className="inline-flex items-center gap-1 text-zinc-400"
+                      title={b.participants.map((p) => p.name).join(', ')}
+                    >
+                      <Users className="h-3 w-3" />
+                      {b.participants.length}:{' '}
+                      {b.participants
+                        .slice(0, 3)
+                        .map((p) => p.name)
+                        .join(', ')}
+                      {b.participants.length > 3 ? ` +${b.participants.length - 3}` : ''}
+                    </span>
+                  )}
+                  {b.error && (
+                    <span className="text-rose-400" title={b.error}>
+                      {b.error.slice(0, 60)}
+                    </span>
+                  )}
+                  {isActive ? (
+                    <button
+                      disabled={botBusy}
+                      onClick={() => handleLeaveBot(b.id)}
+                      className="inline-flex items-center gap-1 rounded bg-rose-600/80 px-2 py-0.5 text-[11px] font-medium text-white hover:bg-rose-500"
+                    >
+                      <Square className="h-2.5 w-2.5" />
+                      <span>Leave & Finalize</span>
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        onClick={() => onSelectMeeting(b.meetingId)}
+                        className="inline-flex items-center gap-1 rounded border border-zinc-700 px-2 py-0.5 text-[11px] text-zinc-200 hover:bg-zinc-800"
+                      >
+                        <FileText className="h-2.5 w-2.5" />
+                        <span>Notes</span>
+                      </button>
+                      {b.attendees.length > 0 && (
+                        <button
+                          disabled={botBusy}
+                          onClick={() => handleSendBotReport(b.id)}
+                          className="inline-flex items-center gap-1 rounded bg-indigo-600 px-2 py-0.5 text-[11px] font-medium text-white hover:bg-indigo-500"
+                        >
+                          <Send className="h-2.5 w-2.5" />
+                          <span>
+                            {b.reportSentAt ? 'Resend Report' : `Send Report (${b.attendees.length})`}
+                          </span>
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
 
       {/* Legend */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 bg-zinc-950 px-6 py-2 text-[11px] text-zinc-400">

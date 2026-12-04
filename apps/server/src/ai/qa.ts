@@ -2,6 +2,7 @@ import { QAResponse } from '@vinxa/shared';
 import { config } from '../config.js';
 import { searchAllSegments } from '../db.js';
 import { enqueueGnaniRequest } from '../stt/gnani.js';
+import { callAdaptionText } from './adaption.js';
 
 export async function answerMeetingQuestion(question: string): Promise<QAResponse> {
   const hits = searchAllSegments(question, 12);
@@ -53,6 +54,12 @@ ${context}`;
   };
 
   const attempts: Array<() => Promise<string | null>> = [];
+  if ((mode === 'auto' || mode === 'adaption') && config.adaptionApiKey) {
+    attempts.push(async () => {
+      const text = await callAdaptionText(prompt);
+      return text || null;
+    });
+  }
   if ((mode === 'auto' || mode === 'gnani') && config.gnaniApiKey) {
     attempts.push(() =>
       enqueueGnaniRequest(async () => {

@@ -125,6 +125,13 @@ function broadcast(session: ActiveSession, payload: unknown): void {
   }
 }
 
+export function broadcastToMeeting(meetingId: string, payload: unknown): void {
+  const session = sessions.get(meetingId);
+  if (session) {
+    broadcast(session, payload);
+  }
+}
+
 function detectLiveInsight(segment: {
   id: string;
   speakerName: string;

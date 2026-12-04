@@ -214,7 +214,15 @@ export function useAudioRecorder() {
         };
 
         // AudioContext for PCM streaming + mixing mic & tab for MediaRecorder
-        const audioCtx = new AudioContext();
+        let audioCtx: AudioContext;
+        try {
+          audioCtx = new AudioContext({ sampleRate: 16000 });
+        } catch {
+          audioCtx = new AudioContext();
+        }
+        if (audioCtx.state === 'suspended') {
+          await audioCtx.resume();
+        }
         audioCtxRef.current = audioCtx;
         await audioCtx.audioWorklet.addModule('/pcm-processor.js');
 

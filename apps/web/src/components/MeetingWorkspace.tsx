@@ -28,6 +28,7 @@ import {
   Square,
   Trash2,
   X,
+  Shield,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import type {
@@ -47,6 +48,7 @@ import {
 import { usePictureInPicture } from '@/hooks/usePictureInPicture';
 import { AudioPlayerBar } from '@/components/AudioPlayerBar';
 import { CalendarView } from '@/components/CalendarView';
+import { SuperAdminPortal } from '@/components/SuperAdminPortal';
 import { DriftItem, NotesView } from '@/components/NotesView';
 
 const LANGUAGES = [
@@ -62,7 +64,7 @@ export function MeetingWorkspace() {
   const [meetings, setMeetings] = useState<Meeting[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedMeeting, setSelectedMeeting] = useState<MeetingDetail | null>(null);
-  const [activeTab, setActiveTab] = useState<'studio' | 'qa' | 'calendar'>('studio');
+  const [activeTab, setActiveTab] = useState<'studio' | 'qa' | 'calendar' | 'admin'>('studio');
 
   // Calendar sync state
   const [icsUrl, setIcsUrl] = useState('');
@@ -622,6 +624,19 @@ export function MeetingWorkspace() {
             <span>Calendar & Reminders</span>
           </button>
 
+          <button
+            disabled={recorder.isRecording}
+            onClick={() => setActiveTab('admin')}
+            className={`flex w-full items-center gap-2 rounded-xl border px-3 py-2 text-xs font-medium transition ${
+              activeTab === 'admin'
+                ? 'border-amber-500/50 bg-amber-500/10 text-amber-300'
+                : 'border-zinc-800 bg-zinc-900/60 text-zinc-300 hover:bg-zinc-800'
+            }`}
+          >
+            <Shield className="h-3.5 w-3.5" />
+            <span>Super Admin Portal</span>
+          </button>
+
           <div className="relative pt-1">
             <Search className="absolute left-2.5 top-3.5 h-3.5 w-3.5 text-zinc-500" />
             <input
@@ -771,7 +786,9 @@ export function MeetingWorkspace() {
           </div>
         )}
 
-        {activeTab === 'calendar' ? (
+        {activeTab === 'admin' ? (
+          <SuperAdminPortal onOpenMeeting={(id) => handleSelectMeeting(id)} />
+        ) : activeTab === 'calendar' ? (
           <CalendarView
             googleConnected={Boolean(authUser)}
             events={calendarEvents}

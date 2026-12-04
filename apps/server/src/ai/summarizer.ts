@@ -8,6 +8,7 @@ import {
 } from '@vinxa/shared';
 import { config } from '../config.js';
 import { enqueueGnaniRequest } from '../stt/gnani.js';
+import { callAdaptionText } from './adaption.js';
 
 const SYSTEM_PROMPT = `You are Vinxa, an AI meeting intelligence assistant.
 Analyze the provided meeting transcript and return valid JSON matching the exact schema.
@@ -301,6 +302,15 @@ ${formatTranscriptForLLM(input.segments)}`;
   let raw: RawLLMNotes | null = null;
 
   const attempts: Array<{ name: string; run: () => Promise<RawLLMNotes> }> = [];
+  if ((mode === 'auto' || mode === 'adaption') && config.adaptionApiKey) {
+    attempts.push({
+      name: 'adaption',
+      run: async () => {
+        const text = await callAdaptionText(prompt, SYSTEM_PROMPT);
+        return RawLLMNotesSchema.parse(JSON.parse(stripJsonFences(text)));
+      },
+    });
+  }
   if ((mode === 'auto' || mode === 'gnani') && config.gnaniApiKey) {
     attempts.push({ name: 'gnani', run: () => callGnaniLLM(prompt) });
   }

@@ -1,3 +1,10 @@
+export interface CalendarAttendee {
+  email: string;
+  name: string | null;
+  responseStatus?: string;
+  organizer?: boolean;
+}
+
 export interface CalendarEvent {
   uid: string;
   title: string;
@@ -5,6 +12,7 @@ export interface CalendarEvent {
   endTime: string | null;
   meetingUrl: string | null;
   description: string | null;
+  attendees: CalendarAttendee[];
 }
 
 function unfoldIcsLines(raw: string): string[] {
@@ -62,6 +70,7 @@ export function parseIcsEvents(icsContent: string, windowDays = 14): CalendarEve
   let dtend = '';
   let location = '';
   let description = '';
+  let attendees: CalendarAttendee[] = [];
 
   const now = Date.now();
   const minMs = now - windowDays * 24 * 60 * 60 * 1000;
@@ -76,6 +85,7 @@ export function parseIcsEvents(icsContent: string, windowDays = 14): CalendarEve
       dtend = '';
       location = '';
       description = '';
+      attendees = [];
       continue;
     }
 
@@ -94,6 +104,7 @@ export function parseIcsEvents(icsContent: string, windowDays = 14): CalendarEve
             endTime: end ? end.toISOString() : null,
             meetingUrl: extractMeetingUrl(combined),
             description: description ? unescapeIcsText(description).slice(0, 300) : null,
+            attendees,
           });
         }
       }
@@ -113,6 +124,22 @@ export function parseIcsEvents(icsContent: string, windowDays = 14): CalendarEve
     else if (keyPart === 'DTEND') dtend = val;
     else if (keyPart === 'LOCATION') location = val;
     else if (keyPart === 'DESCRIPTION') description = val;
+    else if (keyPart === 'ATTENDEE' || keyPart === 'ORGANIZER') {
+      const email = val.replace(/^mailto:/i, '').trim().toLowerCase();
+      if (email && email.includes('@') && !email.endsWith('resource.calendar.google.com')) {
+        const cnMatch = line.slice(0, colonIdx).match(/CN=([^;:]+)/i);
+        const partstatMatch = line.slice(0, colonIdx).match(/PARTSTAT=([^;:]+)/i);
+        const name = cnMatch ? unescapeIcsText(cnMatch[1].replace(/^"|"$/g, '')) : null;
+        if (!attendees.some((a) => a.email === email)) {
+          attendees.push({
+            email,
+            name,
+            responseStatus: partstatMatch ? partstatMatch[1].toLowerCase() : undefined,
+            organizer: keyPart === 'ORGANIZER',
+          });
+        }
+      }
+    }
   }
 
   return events.sort(

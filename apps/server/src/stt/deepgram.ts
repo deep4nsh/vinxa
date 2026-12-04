@@ -25,8 +25,10 @@ export class DeepgramStreamProvider implements SpeechProvider {
       interim_results: 'true',
       punctuate: 'true',
       smart_format: 'true',
+      endpointing: '300',
       utterance_end_ms: '1000',
       vad_events: 'true',
+      no_delay: 'true',
       language: this.language === 'auto' ? 'multi' : this.language,
     });
 

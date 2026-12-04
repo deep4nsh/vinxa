@@ -53,17 +53,19 @@ meetingsRouter.get('/health', (_req, res) => {
           : config.whisperLiveUrl
             ? 'whisperlive'
             : 'browser-fallback',
-    llmProvider: config.gnaniApiKey
-      ? 'gnani-evon-v3.5'
-      : config.geminiApiKey
-        ? 'gemini'
-        : config.openaiApiKey
-          ? 'openai'
-          : config.groqApiKey
-            ? 'groq'
-            : config.ollamaBaseUrl
-              ? 'ollama'
-              : 'deterministic-fallback',
+    llmProvider: config.adaptionApiKey
+      ? `adaption:${config.adaptionModel}`
+      : config.gnaniApiKey
+        ? 'gnani-evon-v3.5'
+        : config.geminiApiKey
+          ? 'gemini'
+          : config.openaiApiKey
+            ? 'openai'
+            : config.groqApiKey
+              ? 'groq'
+              : config.ollamaBaseUrl
+                ? 'ollama'
+                : 'deterministic-fallback',
     ttsProvider: config.gnaniApiKey ? 'gnani-timbre-v2.5' : 'browser-speech',
   });
 });

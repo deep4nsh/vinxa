@@ -142,3 +142,70 @@ export interface QAResponse {
     text: string;
   }>;
 }
+
+export const BotStatusSchema = z.enum([
+  'starting',
+  'joining',
+  'waiting_room',
+  'in_call',
+  'leaving',
+  'completed',
+  'failed',
+]);
+export type BotStatus = z.infer<typeof BotStatusSchema>;
+
+export interface BotAttendee {
+  email: string;
+  name: string | null;
+  responseStatus?: string;
+  organizer?: boolean;
+}
+
+export interface BotParticipant {
+  name: string;
+  joinedAt: string;
+  leftAt?: string | null;
+  isSpeaking?: boolean;
+  email?: string | null;
+}
+
+export interface BotChatMessage {
+  id: string;
+  sender: string;
+  text: string;
+  timestamp: string;
+}
+
+export interface BotSession {
+  id: string;
+  meetingId: string;
+  meetingUrl: string;
+  title: string;
+  provider: 'playwright' | 'recall';
+  externalBotId: string | null;
+  status: BotStatus;
+  autoSendReport: boolean;
+  hostEmail: string | null;
+  attendees: BotAttendee[];
+  participants: BotParticipant[];
+  chatMessages: BotChatMessage[];
+  reportSentAt: string | null;
+  error: string | null;
+  createdAt: string;
+  endedAt: string | null;
+}
+
+export interface SuperAdmin {
+  id: string;
+  email: string;
+  name: string | null;
+  addedBy: string | null;
+  autoEmailAll: boolean;
+  createdAt: string;
+}
+
+export interface AdminMeetingEntry {
+  meeting: Meeting;
+  segmentCount: number;
+  botSession: BotSession | null;
+}

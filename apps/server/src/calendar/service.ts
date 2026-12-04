@@ -1,6 +1,7 @@
 import { db } from '../db.js';
+import { CalendarAttendee, CalendarEvent, parseIcsEvents } from './ics.js';
 import { config } from '../config.js';
-import { CalendarEvent, parseIcsEvents } from './ics.js';
+export type { CalendarAttendee, CalendarEvent } from './ics.js';
 import { getValidGoogleAccessToken } from '../auth/google.js';
 
 db.exec(`
@@ -107,6 +108,14 @@ export async function fetchGoogleCalendarEvents(userId: string): Promise<{
       location?: string;
       start?: { dateTime?: string; date?: string };
       end?: { dateTime?: string; date?: string };
+      organizer?: { email?: string; displayName?: string; self?: boolean };
+      attendees?: Array<{
+        email?: string;
+        displayName?: string;
+        responseStatus?: string;
+        organizer?: boolean;
+        resource?: boolean;
+      }>;
     }>;
   };
 
@@ -117,6 +126,31 @@ export async function fetchGoogleCalendarEvents(userId: string): Promise<{
       const match = combined.match(
         /https:\/\/(?:meet\.google\.com\/[a-z-]+|[\w.-]*zoom\.us\/[jw]\/[^\s]+|teams\.microsoft\.com\/l\/meetup-join\/[^\s]+)/i
       );
+      const attendees: CalendarAttendee[] = [];
+      for (const att of item.attendees || []) {
+        if (att.resource || !att.email) continue;
+        const email = att.email.trim().toLowerCase();
+        if (email.endsWith('resource.calendar.google.com')) continue;
+        attendees.push({
+          email,
+          name: att.displayName || null,
+          responseStatus: att.responseStatus,
+          organizer: Boolean(att.organizer),
+        });
+      }
+      if (item.organizer?.email) {
+        const orgEmail = item.organizer.email.trim().toLowerCase();
+        if (
+          !orgEmail.endsWith('resource.calendar.google.com') &&
+          !attendees.some((a) => a.email === orgEmail)
+        ) {
+          attendees.unshift({
+            email: orgEmail,
+            name: item.organizer.displayName || null,
+            organizer: true,
+          });
+        }
+      }
       return {
         uid: item.id,
         title: item.summary || 'Untitled Meeting',
@@ -124,6 +158,7 @@ export async function fetchGoogleCalendarEvents(userId: string): Promise<{
         endTime: item.end?.dateTime || item.end?.date || null,
         meetingUrl: item.hangoutLink || (match ? match[0] : null),
         description: item.description ? item.description.slice(0, 300) : null,
+        attendees,
       };
     });
 

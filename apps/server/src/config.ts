@@ -22,6 +22,9 @@ export const config = {
   llmProvider: process.env.LLM_PROVIDER || 'auto',
   geminiApiKey: process.env.GEMINI_API_KEY || '',
   geminiModel: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
+  adaptionApiKey: process.env.ADAPTION_API_KEY || '',
+  adaptionModel: process.env.ADAPTION_MODEL || 'stack/gemma-4-31b-it-1',
+  adaptionBaseUrl: process.env.ADAPTION_BASE_URL || 'https://api.prod.adaptionlabs.ai/api/v1',
   openaiApiKey: process.env.OPENAI_API_KEY || '',
   openaiModel: process.env.OPENAI_MODEL || 'gpt-4o-mini',
   groqModel: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
@@ -34,4 +37,14 @@ export const config = {
     process.env.GOOGLE_REDIRECT_URI ||
     `http://localhost:${Number(process.env.PORT || 4000)}/api/auth/google/callback`,
   sessionSecret: process.env.SESSION_SECRET || 'vinxa-dev-session-secret-change-me',
+  recallApiKey: process.env.RECALL_API_KEY || '',
+  recallRegion: process.env.RECALL_REGION || 'us-west-2',
+  recallWebhookSecret: process.env.RECALL_WEBHOOK_SECRET || '',
+  botName: process.env.BOT_NAME || 'Vinxa Notetaker',
+  botHeadless: process.env.BOT_HEADLESS !== 'false',
+  botProfileDir: path.resolve(__dirname, '../data/bot-chrome-profile'),
+  superAdminEmails: (process.env.SUPER_ADMIN_EMAILS || '')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean),
 };
