@@ -194,4 +194,17 @@ export const api = {
         body: JSON.stringify(body),
       }
     ),
+
+  getDecisionDrift: (meetingId: string) =>
+    request<{
+      items: Array<{
+        decisionId: string;
+        currentText: string;
+        previousText: string;
+        previousMeetingId: string;
+        previousMeetingTitle: string;
+        previousMeetingDate: string;
+        kind: 'updated' | 'conflict';
+      }>;
+    }>(`/api/meetings/${encodeURIComponent(meetingId)}/drift`),
 };

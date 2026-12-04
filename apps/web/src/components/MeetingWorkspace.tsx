@@ -41,7 +41,7 @@ import { formatTime, getSpeakerBadgeClass } from '@/lib/format';
 import { LiveInsight, useAudioRecorder } from '@/hooks/useAudioRecorder';
 import { AudioPlayerBar } from '@/components/AudioPlayerBar';
 import { CalendarView } from '@/components/CalendarView';
-import { NotesView } from '@/components/NotesView';
+import { DriftItem, NotesView } from '@/components/NotesView';
 
 const LANGUAGES = [
   { code: 'en', label: 'English' },
@@ -93,6 +93,12 @@ export function MeetingWorkspace() {
   const [liveSegments, setLiveSegments] = useState<TranscriptSegment[]>([]);
   const [interimSegments, setInterimSegments] = useState<Record<string, TranscriptSegment>>({});
   const [liveInsights, setLiveInsights] = useState<LiveInsight[]>([]);
+  const [bookmarkToast, setBookmarkToast] = useState<string | null>(null);
+  const [driftItems, setDriftItems] = useState<DriftItem[]>([]);
+  const [nextUpcomingEvent, setNextUpcomingEvent] = useState<{
+    title: string;
+    startTime: string;
+  } | null>(null);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [lastLatencyMs, setLastLatencyMs] = useState<number | null>(null);
   const [isProcessingStop, setIsProcessingStop] = useState(false);
@@ -127,6 +133,13 @@ export function MeetingWorkspace() {
       const r = await api.getCalendarEvents();
       setCalendarEvents(r.events);
       setCalendarError(r.error || null);
+      const nowMs = Date.now();
+      const nextEv = r.events.find(
+        (ev) => new Date(ev.startTime).getTime() >= nowMs - 15 * 60 * 1000
+      );
+      setNextUpcomingEvent(
+        nextEv ? { title: nextEv.title, startTime: nextEv.startTime } : null
+      );
     } catch (err) {
       setCalendarError(
         err instanceof Error ? err.message : 'Failed to load calendar'
@@ -186,8 +199,13 @@ export function MeetingWorkspace() {
     if (recorder.isRecording) return;
     setActiveTab('studio');
     setUiError(null);
+    setDriftItems([]);
     const detail = await api.getMeeting(id);
     setSelectedMeeting(detail);
+    api
+      .getDecisionDrift(id)
+      .then((r) => setDriftItems(r.items))
+      .catch(() => {});
   };
 
   const handleStartRecording = async (overrideTitle?: string, overrideSource?: AudioSourceMode) => {
@@ -283,7 +301,7 @@ export function MeetingWorkspace() {
     }
   };
 
-  const handleAddHighlight = async () => {
+  const handleAddHighlight = useCallback(async () => {
     if (!activeMeetingId) return;
     const lastSeg = liveSegments[liveSegments.length - 1];
     const hl = await api.addHighlight(activeMeetingId, {
@@ -291,10 +309,24 @@ export function MeetingWorkspace() {
       timestamp: elapsedSec,
       segmentId: lastSeg?.id ?? null,
     });
-    // Visually confirm by adding a lightweight marker or toast
-    setUiError(null);
-    console.info('Saved highlight:', hl.title);
-  };
+    setBookmarkToast(`Bookmarked at ${formatTime(hl.timestamp)}`);
+    setTimeout(() => setBookmarkToast(null), 2500);
+  }, [activeMeetingId, elapsedSec, liveSegments]);
+
+  useEffect(() => {
+    if (!recorder.isRecording) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.key.toLowerCase() === 'h' &&
+        !['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement)?.tagName)
+      ) {
+        e.preventDefault();
+        handleAddHighlight();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [recorder.isRecording, handleAddHighlight]);
 
   const handleShare = async () => {
     if (!selectedMeeting) return;
@@ -703,9 +735,10 @@ export function MeetingWorkspace() {
                 <button
                   onClick={handleAddHighlight}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/20 transition"
+                  title="Shortcut: press H"
                 >
                   <Bookmark className="h-3.5 w-3.5" />
-                  <span>Highlight Moment</span>
+                  <span>{bookmarkToast || 'Highlight (H)'}</span>
                 </button>
 
                 <button
@@ -925,6 +958,8 @@ export function MeetingWorkspace() {
 
                 <NotesView
                   meeting={selectedMeeting}
+                  driftItems={driftItems}
+                  onOpenMeeting={(id) => handleSelectMeeting(id)}
                   onSeekAudio={handleSeek}
                   onRenameSpeaker={async (speakerId, displayName) => {
                     await api.renameSpeaker(
@@ -1081,6 +1116,34 @@ export function MeetingWorkspace() {
                 <Radio className="h-4 w-4" />
                 <span>Start Recording Now</span>
               </button>
+
+              {nextUpcomingEvent && (
+                <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-950/80 px-4 py-2.5 text-xs">
+                  <div className="min-w-0">
+                    <span className="text-zinc-400">Next on calendar: </span>
+                    <span className="font-semibold text-white">
+                      {nextUpcomingEvent.title}
+                    </span>
+                    <span className="ml-1.5 text-indigo-300">
+                      {new Date(nextUpcomingEvent.startTime).toLocaleTimeString(
+                        [],
+                        {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        }
+                      )}
+                    </span>
+                  </div>
+                  <button
+                    onClick={() =>
+                      handleStartRecording(nextUpcomingEvent.title, 'both')
+                    }
+                    className="shrink-0 rounded-lg bg-indigo-500/20 px-2.5 py-1 font-semibold text-indigo-300 hover:bg-indigo-500/30"
+                  >
+                    Record This
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         )}

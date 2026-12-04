@@ -140,6 +140,9 @@ export function CalendarView({
   }, [miniMonthCursor]);
 
   const today = new Date();
+  const nowHours = today.getHours() + today.getMinutes() / 60;
+  const nowTopPx =
+    nowHours >= 8 && nowHours <= 22 ? (nowHours - 8) * 64 : null;
 
   const jumpToDate = (d: Date, switchToDay = false) => {
     setSelectedDate(d);
@@ -598,6 +601,16 @@ export function CalendarView({
                   <div key={h} className="h-16 border-b border-zinc-900/80" />
                 ))}
 
+                {isSameDay(selectedDate, today) && nowTopPx !== null && (
+                  <div
+                    style={{ top: `${nowTopPx}px` }}
+                    className="pointer-events-none absolute left-0 right-0 z-10 flex items-center"
+                  >
+                    <span className="h-2 w-2 -ml-1 rounded-full bg-rose-500" />
+                    <div className="h-[1.5px] flex-1 bg-rose-500" />
+                  </div>
+                )}
+
                 {selectedDayEvents.map((ev) => {
                   const start = new Date(ev.startTime);
                   const end = ev.endTime
@@ -803,6 +816,16 @@ export function CalendarView({
                         className="h-16 border-b border-zinc-900/80"
                       />
                     ))}
+
+                    {isSameDay(day, today) && nowTopPx !== null && (
+                      <div
+                        style={{ top: `${nowTopPx}px` }}
+                        className="pointer-events-none absolute left-0 right-0 z-10 flex items-center"
+                      >
+                        <span className="h-2 w-2 -ml-1 rounded-full bg-rose-500" />
+                        <div className="h-[1.5px] flex-1 bg-rose-500" />
+                      </div>
+                    )}
 
                     {dayEvents.map((ev) => {
                       const start = new Date(ev.startTime);
