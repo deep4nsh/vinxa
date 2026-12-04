@@ -20,6 +20,7 @@ import {
 import type { AudioSourceMode, Meeting } from '@vinxa/shared';
 import { API_URL } from '@/lib/api';
 import { formatTime } from '@/lib/format';
+import { detectPlatformFromText } from '@/hooks/useAudioRecorder';
 
 export interface CalendarEventItem {
   uid: string;
@@ -72,6 +73,84 @@ function dateKey(d: Date): string {
   return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 }
 
+interface ClusterItem {
+  id: string;
+  kind: 'event' | 'meeting';
+  topPx: number;
+  heightPx: number;
+  event?: CalendarEventItem;
+  meeting?: Meeting;
+}
+
+interface DayCluster {
+  id: string;
+  topPx: number;
+  heightPx: number;
+  items: ClusterItem[];
+}
+
+function groupDayClusters(
+  dayEvents: CalendarEventItem[],
+  dayMeetings: Meeting[]
+): DayCluster[] {
+  const raw: ClusterItem[] = [];
+
+  for (const ev of dayEvents) {
+    const start = new Date(ev.startTime);
+    const end = ev.endTime
+      ? new Date(ev.endTime)
+      : new Date(start.getTime() + 45 * 60 * 1000);
+    const startHour = start.getHours() + start.getMinutes() / 60;
+    const durationHrs = Math.max(
+      0.5,
+      (end.getTime() - start.getTime()) / (60 * 60 * 1000)
+    );
+    raw.push({
+      id: `ev_${ev.uid}`,
+      kind: 'event',
+      topPx: Math.max(0, (startHour - 8) * 64),
+      heightPx: Math.max(38, durationHrs * 64),
+      event: ev,
+    });
+  }
+
+  for (const m of dayMeetings) {
+    const start = new Date(m.startedAt);
+    const startHour = start.getHours() + start.getMinutes() / 60;
+    const durationHrs = Math.max(0.55, (m.durationSec || 1800) / 3600);
+    raw.push({
+      id: `mtg_${m.id}`,
+      kind: 'meeting',
+      topPx: Math.max(0, (startHour - 8) * 64),
+      heightPx: Math.max(40, durationHrs * 64),
+      meeting: m,
+    });
+  }
+
+  raw.sort((a, b) => a.topPx - b.topPx || b.heightPx - a.heightPx);
+
+  const clusters: DayCluster[] = [];
+  for (const item of raw) {
+    const last = clusters[clusters.length - 1];
+    if (last && item.topPx < last.topPx + last.heightPx) {
+      last.items.push(item);
+      last.heightPx = Math.max(
+        last.heightPx,
+        item.topPx + item.heightPx - last.topPx
+      );
+    } else {
+      clusters.push({
+        id: item.id,
+        topPx: item.topPx,
+        heightPx: item.heightPx,
+        items: [item],
+      });
+    }
+  }
+
+  return clusters;
+}
+
 export function CalendarView({
   googleConnected,
   events,
@@ -96,6 +175,7 @@ export function CalendarView({
   const [selectedEvent, setSelectedEvent] = useState<CalendarEventItem | null>(
     null
   );
+  const [activeCluster, setActiveCluster] = useState<DayCluster | null>(null);
   const [draftIcs, setDraftIcs] = useState(icsUrl);
   const [draftEmail, setDraftEmail] = useState(reminderEmail);
   const [draftLead, setDraftLead] = useState(leadMinutes);
@@ -476,8 +556,18 @@ export function CalendarView({
       {selectedEvent && (
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-indigo-500/30 bg-indigo-500/10 px-6 py-3">
           <div>
-            <div className="text-sm font-semibold text-white">
-              {selectedEvent.title}
+            <div className="flex items-center gap-2 text-sm font-semibold text-white">
+              <span>{selectedEvent.title}</span>
+              {(() => {
+                const plat = detectPlatformFromText(
+                  `${selectedEvent.meetingUrl || ''} ${selectedEvent.title}`
+                );
+                return plat ? (
+                  <span className="rounded-full bg-indigo-500/20 px-2 py-0.5 text-[10px] font-semibold text-indigo-200">
+                    {plat}
+                  </span>
+                ) : null;
+              })()}
             </div>
             <div className="text-xs text-indigo-200">
               {new Date(selectedEvent.startTime).toLocaleString([], {
@@ -604,73 +694,79 @@ export function CalendarView({
                 {isSameDay(selectedDate, today) && nowTopPx !== null && (
                   <div
                     style={{ top: `${nowTopPx}px` }}
-                    className="pointer-events-none absolute left-0 right-0 z-10 flex items-center"
+                    className="pointer-events-none absolute left-0 right-0 z-0 flex items-center opacity-75"
                   >
                     <span className="h-2 w-2 -ml-1 rounded-full bg-rose-500" />
                     <div className="h-[1.5px] flex-1 bg-rose-500" />
                   </div>
                 )}
 
-                {selectedDayEvents.map((ev) => {
-                  const start = new Date(ev.startTime);
-                  const end = ev.endTime
-                    ? new Date(ev.endTime)
-                    : new Date(start.getTime() + 45 * 60 * 1000);
-                  const startHour = start.getHours() + start.getMinutes() / 60;
-                  const durationHrs = Math.max(
-                    0.5,
-                    (end.getTime() - start.getTime()) / (60 * 60 * 1000)
-                  );
-                  const topPx = Math.max(0, (startHour - 8) * 64);
-                  const heightPx = Math.max(36, durationHrs * 64);
+                {groupDayClusters(selectedDayEvents, selectedDayMeetings).map((cluster) => {
+                  const first = cluster.items[0];
+                  const extraCount = cluster.items.length - 1;
+                  const isEvent = first.kind === 'event';
+                  const title = isEvent
+                    ? first.event!.title
+                    : first.meeting!.title;
+                  const timeStr = new Date(
+                    isEvent ? first.event!.startTime : first.meeting!.startedAt
+                  ).toLocaleTimeString([], {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  });
 
                   return (
                     <button
-                      key={ev.uid}
-                      onClick={() => setSelectedEvent(ev)}
-                      style={{ top: `${topPx}px`, height: `${heightPx}px` }}
-                      className="absolute left-3 right-3 overflow-hidden rounded-xl border border-indigo-400/40 bg-indigo-600/25 px-3 py-1.5 text-left hover:bg-indigo-600/40 transition"
+                      key={cluster.id}
+                      onClick={() => {
+                        if (extraCount > 0) {
+                          setActiveCluster(cluster);
+                        } else if (isEvent && first.event) {
+                          setSelectedEvent(first.event);
+                        } else if (first.meeting) {
+                          onSelectMeeting(first.meeting.id);
+                        }
+                      }}
+                      style={{
+                        top: `${cluster.topPx}px`,
+                        height: `${cluster.heightPx}px`,
+                      }}
+                      className={`absolute left-3 right-3 z-10 overflow-hidden rounded-xl border px-3 py-1.5 text-left shadow-md transition ${
+                        isEvent
+                          ? 'border-indigo-400/50 bg-zinc-900/95 ring-1 ring-indigo-500/20 hover:bg-indigo-950/90'
+                          : 'border-emerald-400/50 bg-zinc-900/95 ring-1 ring-emerald-500/20 hover:bg-emerald-950/90'
+                      }`}
                     >
-                      <div className="flex items-center gap-1.5 text-xs font-semibold text-indigo-100">
-                        {ev.meetingUrl && (
-                          <Video className="h-3.5 w-3.5 text-indigo-300" />
+                      <div className="flex items-center justify-between gap-2">
+                        <div
+                          className={`flex min-w-0 items-center gap-1.5 text-xs font-semibold ${
+                            isEvent ? 'text-indigo-200' : 'text-emerald-200'
+                          }`}
+                        >
+                          {isEvent ? (
+                            first.event?.meetingUrl && (
+                              <Video className="h-3.5 w-3.5 shrink-0 text-indigo-400" />
+                            )
+                          ) : (
+                            <FileText className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                          )}
+                          <span className="truncate">{title}</span>
+                        </div>
+                        {extraCount > 0 && (
+                          <span className="shrink-0 rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-300 ring-1 ring-amber-500/40">
+                            +{extraCount} more
+                          </span>
                         )}
-                        <span>{ev.title}</span>
                       </div>
-                      <div className="text-[11px] text-indigo-200/80">
-                        {start.toLocaleTimeString([], {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
-                      </div>
-                    </button>
-                  );
-                })}
-
-                {selectedDayMeetings.map((m) => {
-                  const start = new Date(m.startedAt);
-                  const startHour = start.getHours() + start.getMinutes() / 60;
-                  const durationHrs = Math.max(0.5, (m.durationSec || 1800) / 3600);
-                  const topPx = Math.max(0, (startHour - 8) * 64);
-                  const heightPx = Math.max(36, durationHrs * 64);
-
-                  return (
-                    <button
-                      key={m.id}
-                      onClick={() => onSelectMeeting(m.id)}
-                      style={{ top: `${topPx}px`, height: `${heightPx}px` }}
-                      className="absolute left-3 right-3 overflow-hidden rounded-xl border border-emerald-400/40 bg-emerald-600/25 px-3 py-1.5 text-left hover:bg-emerald-600/40 transition"
-                    >
-                      <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-100">
-                        <FileText className="h-3.5 w-3.5 text-emerald-300" />
-                        <span>{m.title}</span>
-                      </div>
-                      <div className="text-[11px] text-emerald-200/80">
-                        {start.toLocaleTimeString([], {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}{' '}
-                        • {formatTime(m.durationSec)}
+                      <div
+                        className={`text-[11px] ${
+                          isEvent ? 'text-indigo-300/80' : 'text-emerald-300/80'
+                        }`}
+                      >
+                        {timeStr}
+                        {!isEvent && first.meeting
+                          ? ` • ${formatTime(first.meeting.durationSec)}`
+                          : ''}
                       </div>
                     </button>
                   );
@@ -820,78 +916,79 @@ export function CalendarView({
                     {isSameDay(day, today) && nowTopPx !== null && (
                       <div
                         style={{ top: `${nowTopPx}px` }}
-                        className="pointer-events-none absolute left-0 right-0 z-10 flex items-center"
+                        className="pointer-events-none absolute left-0 right-0 z-0 flex items-center opacity-75"
                       >
                         <span className="h-2 w-2 -ml-1 rounded-full bg-rose-500" />
                         <div className="h-[1.5px] flex-1 bg-rose-500" />
                       </div>
                     )}
 
-                    {dayEvents.map((ev) => {
-                      const start = new Date(ev.startTime);
-                      const end = ev.endTime
-                        ? new Date(ev.endTime)
-                        : new Date(start.getTime() + 45 * 60 * 1000);
-                      const startHour =
-                        start.getHours() + start.getMinutes() / 60;
-                      const durationHrs = Math.max(
-                        0.5,
-                        (end.getTime() - start.getTime()) / (60 * 60 * 1000)
-                      );
-                      const topPx = Math.max(0, (startHour - 8) * 64);
-                      const heightPx = Math.max(30, durationHrs * 64);
+                    {groupDayClusters(dayEvents, dayMeetings).map((cluster) => {
+                      const first = cluster.items[0];
+                      const extraCount = cluster.items.length - 1;
+                      const isEvent = first.kind === 'event';
+                      const title = isEvent
+                        ? first.event!.title
+                        : first.meeting!.title;
+                      const timeStr = new Date(
+                        isEvent ? first.event!.startTime : first.meeting!.startedAt
+                      ).toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      });
 
                       return (
                         <button
-                          key={ev.uid}
-                          onClick={() => setSelectedEvent(ev)}
-                          style={{ top: `${topPx}px`, height: `${heightPx}px` }}
-                          className="absolute left-1 right-1 overflow-hidden rounded-lg border border-indigo-400/40 bg-indigo-600/25 px-2 py-1 text-left hover:bg-indigo-600/40 transition"
+                          key={cluster.id}
+                          onClick={() => {
+                            if (extraCount > 0) {
+                              setActiveCluster(cluster);
+                            } else if (isEvent && first.event) {
+                              setSelectedEvent(first.event);
+                            } else if (first.meeting) {
+                              onSelectMeeting(first.meeting.id);
+                            }
+                          }}
+                          style={{
+                            top: `${cluster.topPx}px`,
+                            height: `${cluster.heightPx}px`,
+                          }}
+                          className={`absolute left-1 right-1 z-10 overflow-hidden rounded-lg border px-2 py-1 text-left shadow transition ${
+                            isEvent
+                              ? 'border-indigo-400/50 bg-zinc-900/95 ring-1 ring-indigo-500/20 hover:bg-indigo-950/90'
+                              : 'border-emerald-400/50 bg-zinc-900/95 ring-1 ring-emerald-500/20 hover:bg-emerald-950/90'
+                          }`}
                         >
-                          <div className="flex items-center gap-1 truncate text-[11px] font-semibold text-indigo-100">
-                            {ev.meetingUrl && (
-                              <Video className="h-3 w-3 shrink-0 text-indigo-300" />
+                          <div className="flex items-center justify-between gap-1">
+                            <div
+                              className={`flex min-w-0 items-center gap-1 text-[11px] font-semibold ${
+                                isEvent ? 'text-indigo-200' : 'text-emerald-200'
+                              }`}
+                            >
+                              {isEvent ? (
+                                first.event?.meetingUrl && (
+                                  <Video className="h-3 w-3 shrink-0 text-indigo-400" />
+                                )
+                              ) : (
+                                <FileText className="h-3 w-3 shrink-0 text-emerald-400" />
+                              )}
+                              <span className="truncate">{title}</span>
+                            </div>
+                            {extraCount > 0 && (
+                              <span className="shrink-0 rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-bold text-amber-300 ring-1 ring-amber-500/40">
+                                +{extraCount}
+                              </span>
                             )}
-                            <span className="truncate">{ev.title}</span>
                           </div>
-                          <div className="text-[10px] text-indigo-200/80">
-                            {start.toLocaleTimeString([], {
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}
-                          </div>
-                        </button>
-                      );
-                    })}
-
-                    {dayMeetings.map((m) => {
-                      const start = new Date(m.startedAt);
-                      const startHour =
-                        start.getHours() + start.getMinutes() / 60;
-                      const durationHrs = Math.max(
-                        0.5,
-                        (m.durationSec || 1800) / 3600
-                      );
-                      const topPx = Math.max(0, (startHour - 8) * 64);
-                      const heightPx = Math.max(32, durationHrs * 64);
-
-                      return (
-                        <button
-                          key={m.id}
-                          onClick={() => onSelectMeeting(m.id)}
-                          style={{ top: `${topPx}px`, height: `${heightPx}px` }}
-                          className="absolute left-1 right-1 overflow-hidden rounded-lg border border-emerald-400/40 bg-emerald-600/25 px-2 py-1 text-left hover:bg-emerald-600/40 transition"
-                        >
-                          <div className="flex items-center gap-1 truncate text-[11px] font-semibold text-emerald-100">
-                            <FileText className="h-3 w-3 shrink-0 text-emerald-300" />
-                            <span className="truncate">{m.title}</span>
-                          </div>
-                          <div className="text-[10px] text-emerald-200/80">
-                            {start.toLocaleTimeString([], {
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}{' '}
-                            • {formatTime(m.durationSec)}
+                          <div
+                            className={`text-[10px] ${
+                              isEvent ? 'text-indigo-300/80' : 'text-emerald-300/80'
+                            }`}
+                          >
+                            {timeStr}
+                            {!isEvent && first.meeting
+                              ? ` • ${formatTime(first.meeting.durationSec)}`
+                              : ''}
                           </div>
                         </button>
                       );
@@ -980,6 +1077,99 @@ export function CalendarView({
                   ))}
                 </div>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Overlapping Meetings Cluster Popup Card */}
+      {activeCluster && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl border border-zinc-800 bg-zinc-900 p-5 shadow-2xl">
+            <div className="mb-3 flex items-center justify-between">
+              <div className="text-sm font-bold text-white">
+                {activeCluster.items.length} Meetings in This Slot
+              </div>
+              <button
+                onClick={() => setActiveCluster(null)}
+                className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="max-h-80 space-y-2.5 overflow-y-auto pr-1">
+              {activeCluster.items.map((item) => {
+                if (item.kind === 'event' && item.event) {
+                  const ev = item.event;
+                  const plat = detectPlatformFromText(
+                    `${ev.meetingUrl || ''} ${ev.title}`
+                  );
+                  return (
+                    <div
+                      key={item.id}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-indigo-500/30 bg-indigo-500/10 p-3"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                          <span className="truncate">{ev.title}</span>
+                          {plat && (
+                            <span className="shrink-0 rounded bg-indigo-500/25 px-1.5 py-0.5 text-[10px] text-indigo-200">
+                              {plat}
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-indigo-200/80">
+                          {new Date(ev.startTime).toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => {
+                          setActiveCluster(null);
+                          onStartRecording(ev.title, 'both');
+                        }}
+                        className="shrink-0 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-indigo-500"
+                      >
+                        Transcribe
+                      </button>
+                    </div>
+                  );
+                }
+
+                if (item.kind === 'meeting' && item.meeting) {
+                  const m = item.meeting;
+                  return (
+                    <button
+                      key={item.id}
+                      onClick={() => {
+                        setActiveCluster(null);
+                        onSelectMeeting(m.id);
+                      }}
+                      className="flex w-full items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-left hover:bg-emerald-500/20 transition"
+                    >
+                      <div className="min-w-0">
+                        <div className="truncate text-xs font-semibold text-white">
+                          {m.title}
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-emerald-200/80">
+                          {new Date(m.startedAt).toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}{' '}
+                          • {formatTime(m.durationSec)}
+                        </div>
+                      </div>
+                      <span className="shrink-0 rounded-lg bg-emerald-500/20 px-2.5 py-1 text-[11px] font-semibold text-emerald-300">
+                        Open Notes →
+                      </span>
+                    </button>
+                  );
+                }
+
+                return null;
+              })}
             </div>
           </div>
         </div>

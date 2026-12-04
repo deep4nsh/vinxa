@@ -72,6 +72,28 @@ ${context}`;
         };
         answer = data.choices?.[0]?.message?.content?.trim() || null;
       }
+    } else if (
+      (config.llmProvider === 'auto' || config.llmProvider === 'ollama') &&
+      config.ollamaBaseUrl
+    ) {
+      const res = await fetch(
+        `${config.ollamaBaseUrl.replace(/\/$/, '')}/chat/completions`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model: config.ollamaModel,
+            temperature: 0.2,
+            messages: [{ role: 'user', content: prompt }],
+          }),
+        }
+      );
+      if (res.ok) {
+        const data = (await res.json()) as {
+          choices?: Array<{ message?: { content?: string } }>;
+        };
+        answer = data.choices?.[0]?.message?.content?.trim() || null;
+      }
     }
   } catch (err) {
     console.error('Q&A LLM failed, using excerpt summary fallback:', err);

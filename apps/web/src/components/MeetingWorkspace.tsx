@@ -18,6 +18,7 @@ import {
   MessageSquare,
   Mic,
   Monitor,
+  PictureInPicture2,
   Plus,
   QrCode,
   Radio,
@@ -38,7 +39,12 @@ import type {
 } from '@vinxa/shared';
 import { API_URL, api } from '@/lib/api';
 import { formatTime, getSpeakerBadgeClass } from '@/lib/format';
-import { LiveInsight, useAudioRecorder } from '@/hooks/useAudioRecorder';
+import {
+  detectPlatformFromText,
+  LiveInsight,
+  useAudioRecorder,
+} from '@/hooks/useAudioRecorder';
+import { usePictureInPicture } from '@/hooks/usePictureInPicture';
 import { AudioPlayerBar } from '@/components/AudioPlayerBar';
 import { CalendarView } from '@/components/CalendarView';
 import { DriftItem, NotesView } from '@/components/NotesView';
@@ -84,7 +90,7 @@ export function MeetingWorkspace() {
   // Instant record setup state
   const [titleInput, setTitleInput] = useState('');
   const [agendaInput, setAgendaInput] = useState('');
-  const [sourceMode, setSourceMode] = useState<AudioSourceMode>('microphone');
+  const [sourceMode, setSourceMode] = useState<AudioSourceMode>('both');
   const [language, setLanguage] = useState('en');
   const [showOptions, setShowOptions] = useState(false);
 
@@ -93,12 +99,23 @@ export function MeetingWorkspace() {
   const [liveSegments, setLiveSegments] = useState<TranscriptSegment[]>([]);
   const [interimSegments, setInterimSegments] = useState<Record<string, TranscriptSegment>>({});
   const [liveInsights, setLiveInsights] = useState<LiveInsight[]>([]);
+  const [popupInsight, setPopupInsight] = useState<LiveInsight | null>(null);
   const [bookmarkToast, setBookmarkToast] = useState<string | null>(null);
   const [driftItems, setDriftItems] = useState<DriftItem[]>([]);
   const [nextUpcomingEvent, setNextUpcomingEvent] = useState<{
     title: string;
     startTime: string;
+    platform: string | null;
   } | null>(null);
+  const [autoTitleSource, setAutoTitleSource] = useState<string | null>(null);
+  const [autoStartPrompt, setAutoStartPrompt] = useState<{
+    uid: string;
+    title: string;
+    meetingUrl: string | null;
+    countdown: number;
+  } | null>(null);
+  const triggeredAutoUidsRef = useRef<Set<string>>(new Set());
+  const autoStartBusyRef = useRef(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [lastLatencyMs, setLastLatencyMs] = useState<number | null>(null);
   const [isProcessingStop, setIsProcessingStop] = useState(false);
@@ -134,12 +151,39 @@ export function MeetingWorkspace() {
       setCalendarEvents(r.events);
       setCalendarError(r.error || null);
       const nowMs = Date.now();
-      const nextEv = r.events.find(
-        (ev) => new Date(ev.startTime).getTime() >= nowMs - 15 * 60 * 1000
-      );
-      setNextUpcomingEvent(
-        nextEv ? { title: nextEv.title, startTime: nextEv.startTime } : null
-      );
+      const activeOrNext = r.events.find((ev) => {
+        const startMs = new Date(ev.startTime).getTime();
+        const endMs = ev.endTime
+          ? new Date(ev.endTime).getTime()
+          : startMs + 60 * 60 * 1000;
+        return endMs >= nowMs && startMs <= nowMs + 30 * 60 * 1000;
+      });
+      const nextEv =
+        activeOrNext ||
+        r.events.find(
+          (ev) => new Date(ev.startTime).getTime() >= nowMs - 15 * 60 * 1000
+        );
+      if (nextEv) {
+        const platform = detectPlatformFromText(
+          `${nextEv.meetingUrl || ''} ${nextEv.title} ${nextEv.description || ''}`
+        );
+        setNextUpcomingEvent({
+          title: nextEv.title,
+          startTime: nextEv.startTime,
+          platform,
+        });
+        if (activeOrNext) {
+          setTitleInput((prev) => {
+            if (prev.trim()) return prev;
+            setAutoTitleSource(
+              platform ? `Calendar • ${platform}` : 'Calendar'
+            );
+            return activeOrNext.title;
+          });
+        }
+      } else {
+        setNextUpcomingEvent(null);
+      }
     } catch (err) {
       setCalendarError(
         err instanceof Error ? err.message : 'Failed to load calendar'
@@ -229,6 +273,7 @@ export function MeetingWorkspace() {
         minute: '2-digit',
       })}`;
 
+    let createdId: string | null = null;
     try {
       const created = await api.createMeeting({
         title: autoTitle,
@@ -236,6 +281,7 @@ export function MeetingWorkspace() {
         language,
         audioSource: chosenSource,
       });
+      createdId = created.id;
       setActiveMeetingId(created.id);
 
       await recorder.start({
@@ -260,6 +306,10 @@ export function MeetingWorkspace() {
         },
         onLiveInsight: (insight) => {
           setLiveInsights((prev) => [insight, ...prev]);
+          setPopupInsight(insight);
+          setTimeout(() => {
+            setPopupInsight((curr) => (curr?.id === insight.id ? null : curr));
+          }, 4500);
         },
         onTrackEnded: () => {
           handleStopRecording(created.id);
@@ -268,10 +318,14 @@ export function MeetingWorkspace() {
 
       await loadMeetings(searchQuery);
     } catch (err) {
+      if (createdId) {
+        await api.deleteMeeting(createdId).catch(() => {});
+      }
       setUiError(
         err instanceof Error ? err.message : 'Unable to start recording'
       );
       setActiveMeetingId(null);
+      throw err;
     }
   };
 
@@ -313,6 +367,17 @@ export function MeetingWorkspace() {
     setTimeout(() => setBookmarkToast(null), 2500);
   }, [activeMeetingId, elapsedSec, liveSegments]);
 
+  const pip = usePictureInPicture({
+    isRecording: recorder.isRecording,
+    elapsedSec,
+    lastLatencyMs,
+    liveInsights,
+    latestSegment:
+      liveSegments.length > 0 ? liveSegments[liveSegments.length - 1] : null,
+    onHighlight: handleAddHighlight,
+    onStop: () => handleStopRecording(),
+  });
+
   useEffect(() => {
     if (!recorder.isRecording) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -327,6 +392,74 @@ export function MeetingWorkspace() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [recorder.isRecording, handleAddHighlight]);
+
+  // Scheduled meeting auto-start detector (checks every 15s)
+  useEffect(() => {
+    if (recorder.isRecording || calendarEvents.length === 0) return;
+
+    const checkSchedule = () => {
+      const nowMs = Date.now();
+      const due = calendarEvents.find((ev) => {
+        if (triggeredAutoUidsRef.current.has(ev.uid)) return false;
+        const startMs = new Date(ev.startTime).getTime();
+        return nowMs >= startMs - 60_000 && nowMs <= startMs + 5 * 60_000;
+      });
+      if (!due) return;
+
+      triggeredAutoUidsRef.current.add(due.uid);
+      setAutoStartPrompt({
+        uid: due.uid,
+        title: due.title,
+        meetingUrl: due.meetingUrl,
+        countdown: 5,
+      });
+
+      if (
+        typeof Notification !== 'undefined' &&
+        Notification.permission === 'granted'
+      ) {
+        const n = new Notification(`Meeting Starting: ${due.title}`, {
+          body: 'Click to open Vinxa and start transcribing.',
+        });
+        n.onclick = () => {
+          window.focus();
+        };
+      }
+    };
+
+    checkSchedule();
+    const timer = setInterval(checkSchedule, 15_000);
+    return () => clearInterval(timer);
+  }, [calendarEvents, recorder.isRecording]);
+
+  // 5-second countdown -> attempt automatic Mic + Tab start
+  useEffect(() => {
+    if (!autoStartPrompt) return;
+    if (autoStartPrompt.countdown <= 0) {
+      if (autoStartBusyRef.current) return;
+      autoStartBusyRef.current = true;
+      const target = autoStartPrompt;
+      setAutoStartPrompt(null);
+      handleStartRecording(target.title, 'both')
+        .catch(() => {
+          setTitleInput(target.title);
+          setSourceMode('both');
+          setUiError(
+            `Ready to record "${target.title}" (Mic + Tab). Click Start Recording Now to select your meeting tab.`
+          );
+        })
+        .finally(() => {
+          autoStartBusyRef.current = false;
+        });
+      return;
+    }
+    const t = setTimeout(() => {
+      setAutoStartPrompt((prev) =>
+        prev ? { ...prev, countdown: prev.countdown - 1 } : null
+      );
+    }, 1000);
+    return () => clearTimeout(t);
+  }, [autoStartPrompt]);
 
   const handleShare = async () => {
     if (!selectedMeeting) return;
@@ -690,7 +823,9 @@ export function MeetingWorkspace() {
                       {formatTime(elapsedSec)}
                     </span>
                     <span>•</span>
-                    <span className="capitalize">{sourceMode}</span>
+                    <span className="capitalize">
+                      {recorder.detectedPlatform || sourceMode}
+                    </span>
                     {recorder.sttMode && (
                       <>
                         <span>•</span>
@@ -730,6 +865,21 @@ export function MeetingWorkspace() {
                   >
                     {lastLatencyMs}ms lag
                   </span>
+                )}
+
+                {pip.isSupported && (
+                  <button
+                    onClick={() => (pip.isPipOpen ? pip.closePip() : pip.openPip())}
+                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                      pip.isPipOpen
+                        ? 'border-indigo-500 bg-indigo-600/20 text-indigo-200'
+                        : 'border-zinc-700 bg-zinc-800 text-zinc-200 hover:bg-zinc-700'
+                    }`}
+                    title="Float live highlights on top of Meet / Zoom / Teams"
+                  >
+                    <PictureInPicture2 className="h-3.5 w-3.5" />
+                    <span>{pip.isPipOpen ? 'PiP Active' : 'Pop Out PiP'}</span>
+                  </button>
                 )}
 
                 <button
@@ -1066,10 +1216,28 @@ export function MeetingWorkspace() {
 
               {/* Optional Title / Language toggle */}
               <div className="mb-5 space-y-3">
+                {autoTitleSource && (
+                  <div className="flex items-center justify-between text-[11px] text-indigo-300">
+                    <span>Auto-filled from {autoTitleSource}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTitleInput('');
+                        setAutoTitleSource(null);
+                      }}
+                      className="text-zinc-400 hover:text-white"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                )}
                 <input
                   value={titleInput}
-                  onChange={(e) => setTitleInput(e.target.value)}
-                  placeholder="Optional meeting title (auto-named if blank)"
+                  onChange={(e) => {
+                    setTitleInput(e.target.value);
+                    setAutoTitleSource(null);
+                  }}
+                  placeholder="Meeting title (auto-fetched from calendar or time)"
                   className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-4 py-2.5 text-sm text-white placeholder-zinc-500 outline-none focus:border-indigo-500"
                 />
 
@@ -1110,7 +1278,7 @@ export function MeetingWorkspace() {
               </div>
 
               <button
-                onClick={() => handleStartRecording()}
+                onClick={() => handleStartRecording().catch(() => {})}
                 className="flex w-full items-center justify-center gap-2.5 rounded-xl bg-indigo-600 px-6 py-3.5 text-sm font-semibold text-white shadow-xl shadow-indigo-600/25 hover:bg-indigo-500 transition"
               >
                 <Radio className="h-4 w-4" />
@@ -1148,6 +1316,77 @@ export function MeetingWorkspace() {
           </div>
         )}
       </main>
+
+      {/* Scheduled Meeting Auto-Start Banner */}
+      {autoStartPrompt && !recorder.isRecording && (
+        <div className="fixed left-1/2 top-5 z-50 w-full max-w-md -translate-x-1/2 rounded-2xl border border-indigo-500/50 bg-zinc-900/95 p-4 shadow-2xl backdrop-blur">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <div className="text-xs font-bold uppercase tracking-wider text-indigo-300">
+                Meeting Starting Now • Mic + Tab in {autoStartPrompt.countdown}s
+              </div>
+              <div className="mt-1 text-sm font-semibold text-white">
+                {autoStartPrompt.title}
+              </div>
+            </div>
+            <button
+              onClick={() => setAutoStartPrompt(null)}
+              className="text-zinc-400 hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              onClick={() => {
+                const t = autoStartPrompt.title;
+                setAutoStartPrompt(null);
+                handleStartRecording(t, 'both');
+              }}
+              className="rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-500"
+            >
+              Start Mic + Tab Now
+            </button>
+            <button
+              onClick={() => {
+                const t = autoStartPrompt.title;
+                setAutoStartPrompt(null);
+                handleStartRecording(t, 'microphone');
+              }}
+              className="rounded-xl border border-zinc-700 bg-zinc-800 px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-700"
+            >
+              Start Mic Only
+            </button>
+            <button
+              onClick={() => setAutoStartPrompt(null)}
+              className="rounded-xl px-3 py-2 text-xs text-zinc-400 hover:text-white"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Smart Highlight Floating Popup Toast */}
+      {popupInsight && (
+        <div className="fixed bottom-5 right-5 z-50 w-80 rounded-2xl border border-indigo-500/40 bg-zinc-900/95 p-4 shadow-2xl backdrop-blur">
+          <div className="mb-1 flex items-center justify-between">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-indigo-300">
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>Smart {popupInsight.kind} Caught</span>
+            </span>
+            <button
+              onClick={() => setPopupInsight(null)}
+              className="text-zinc-500 hover:text-white"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <p className="text-xs leading-relaxed text-zinc-100">
+            {popupInsight.text}
+          </p>
+        </div>
+      )}
 
       {/* Share Modal with QR Code */}
       {shareUrl && (

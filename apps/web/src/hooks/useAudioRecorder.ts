@@ -35,11 +35,25 @@ export interface LiveInsight {
   segmentId: string;
 }
 
+export type DetectedPlatform = 'Google Meet' | 'Zoom' | 'Microsoft Teams' | 'Browser Tab' | 'Microphone';
+
+export function detectPlatformFromText(text?: string | null): DetectedPlatform | null {
+  if (!text) return null;
+  const lower = text.toLowerCase();
+  if (lower.includes('meet.google.com') || /\bmeet\b/.test(lower)) return 'Google Meet';
+  if (lower.includes('zoom.us') || /\bzoom\b/.test(lower)) return 'Zoom';
+  if (lower.includes('teams.microsoft.com') || /\bmicrosoft teams\b|\bteams\b/.test(lower)) {
+    return 'Microsoft Teams';
+  }
+  return null;
+}
+
 export function useAudioRecorder() {
   const [isRecording, setIsRecording] = useState(false);
   const [audioLevel, setAudioLevel] = useState(0);
   const [wsStatus, setWsStatus] = useState<'idle' | 'connecting' | 'connected' | 'error'>('idle');
   const [sttMode, setSttMode] = useState<string>('');
+  const [detectedPlatform, setDetectedPlatform] = useState<DetectedPlatform | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
@@ -78,6 +92,10 @@ export function useAudioRecorder() {
         let micStream: MediaStream | null = null;
         let tabStream: MediaStream | null = null;
 
+        if (opts.source === 'microphone') {
+          setDetectedPlatform('Microphone');
+        }
+
         if (opts.source === 'microphone' || opts.source === 'both') {
           micStream = await navigator.mediaDevices.getUserMedia({
             audio: {
@@ -94,6 +112,14 @@ export function useAudioRecorder() {
             video: true,
             audio: true,
           });
+          const vLabel = tabStream.getVideoTracks()[0]?.label || '';
+          const aLabel = tabStream.getAudioTracks()[0]?.label || '';
+          const platform =
+            detectPlatformFromText(vLabel) ||
+            detectPlatformFromText(aLabel) ||
+            'Browser Tab';
+          setDetectedPlatform(platform);
+
           // Discard video tracks immediately; we only need audio
           for (const vTrack of tabStream.getVideoTracks()) {
             vTrack.stop();
@@ -362,6 +388,7 @@ export function useAudioRecorder() {
     audioLevel,
     wsStatus,
     sttMode,
+    detectedPlatform,
     error,
     start,
     stop,

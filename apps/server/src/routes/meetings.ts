@@ -43,12 +43,18 @@ export const meetingsRouter = Router();
 meetingsRouter.get('/health', (_req, res) => {
   res.json({
     ok: true,
-    sttProvider: config.deepgramApiKey ? 'deepgram' : 'browser-fallback',
+    sttProvider: config.deepgramApiKey
+      ? 'deepgram'
+      : config.whisperLiveUrl
+        ? 'whisperlive'
+        : 'browser-fallback',
     llmProvider: config.geminiApiKey
       ? 'gemini'
       : config.openaiApiKey
         ? 'openai'
-        : 'deterministic-fallback',
+        : config.ollamaBaseUrl
+          ? 'ollama'
+          : 'deterministic-fallback',
   });
 });
 

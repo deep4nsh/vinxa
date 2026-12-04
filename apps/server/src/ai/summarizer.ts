@@ -68,15 +68,20 @@ async function callGemini(prompt: string): Promise<RawLLMNotes> {
   return RawLLMNotesSchema.parse(JSON.parse(stripJsonFences(raw)));
 }
 
-async function callOpenAI(prompt: string): Promise<RawLLMNotes> {
-  const res = await fetch('https://api.openai.com/v1/chat/completions', {
+async function callOpenAICompatible(
+  baseUrl: string,
+  apiKey: string,
+  model: string,
+  prompt: string
+): Promise<RawLLMNotes> {
+  const res = await fetch(`${baseUrl.replace(/\/$/, '')}/chat/completions`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${config.openaiApiKey}`,
+      ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
     },
     body: JSON.stringify({
-      model: config.openaiModel,
+      model,
       temperature: 0.2,
       response_format: { type: 'json_object' },
       messages: [
@@ -86,7 +91,7 @@ async function callOpenAI(prompt: string): Promise<RawLLMNotes> {
     }),
   });
   if (!res.ok) {
-    throw new Error(`OpenAI error ${res.status}: ${await res.text()}`);
+    throw new Error(`LLM error ${res.status}: ${await res.text()}`);
   }
   const data = (await res.json()) as {
     choices?: Array<{ message?: { content?: string } }>;
@@ -242,7 +247,19 @@ ${formatTranscriptForLLM(input.segments)}`;
     if ((mode === 'auto' || mode === 'gemini') && config.geminiApiKey) {
       raw = await callGemini(prompt);
     } else if ((mode === 'auto' || mode === 'openai') && config.openaiApiKey) {
-      raw = await callOpenAI(prompt);
+      raw = await callOpenAICompatible(
+        'https://api.openai.com/v1',
+        config.openaiApiKey,
+        config.openaiModel,
+        prompt
+      );
+    } else if ((mode === 'auto' || mode === 'ollama') && config.ollamaBaseUrl) {
+      raw = await callOpenAICompatible(
+        config.ollamaBaseUrl,
+        '',
+        config.ollamaModel,
+        prompt
+      );
     }
   } catch (err) {
     console.error('LLM summarization failed, using deterministic fallback:', err);
