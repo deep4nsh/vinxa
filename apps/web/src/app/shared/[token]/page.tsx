@@ -5,7 +5,7 @@ import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { Download, Lock } from 'lucide-react';
 import type { MeetingDetail } from '@vinxa/shared';
-import { API_URL, api } from '@/lib/api';
+import { api, getApiUrl } from '@/lib/api';
 import { formatTime } from '@/lib/format';
 import { AudioPlayerBar } from '@/components/AudioPlayerBar';
 import { NotesView } from '@/components/NotesView';
@@ -68,15 +68,26 @@ function SharedNotesContent() {
           </div>
 
           <div className="flex items-center gap-2">
-            <a
-              href={`${API_URL}/api/shared/${encodeURIComponent(params.token)}/report.pdf`}
-              target="_blank"
-              rel="noreferrer"
+            <button
+              type="button"
+              onClick={async () => {
+                const res = await fetch(
+                  `${getApiUrl()}/api/shared/${encodeURIComponent(params.token)}/report.pdf`
+                );
+                if (!res.ok) return;
+                const blob = await res.blob();
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `${meeting.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'meeting'}-report.pdf`;
+                a.click();
+                URL.revokeObjectURL(url);
+              }}
               className="inline-flex items-center gap-1.5 rounded-full bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
             >
               <Download className="h-3.5 w-3.5" />
               <span>Download PDF</span>
-            </a>
+            </button>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-700 bg-zinc-800 px-3 py-1 text-xs font-medium text-zinc-300">
               <Lock className="h-3 w-3" />
               <span>Read-Only Shared Notes</span>

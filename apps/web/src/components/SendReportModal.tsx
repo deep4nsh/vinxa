@@ -13,7 +13,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import type { BotAttendee } from '@vinxa/shared';
-import { API_URL, authHeaders } from '@/lib/api';
+import { authHeaders, getApiUrl } from '@/lib/api';
 
 interface SendReportModalProps {
   title: string;
@@ -68,11 +68,39 @@ export function SendReportModal({
     setRecipients((prev) => prev.filter((r) => r !== email));
   };
 
+  const handleDownloadPdf = async () => {
+    setError(null);
+    try {
+      const target = pdfUrl.startsWith('http') ? pdfUrl : `${getApiUrl()}${pdfUrl}`;
+      const res = await fetch(target, {
+        credentials: 'include',
+        headers: authHeaders(),
+      });
+      if (!res.ok) {
+        const text = await res.text().catch(() => res.statusText);
+        setError(text || `PDF download failed (${res.status})`);
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'meeting'}-report.pdf`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'PDF download failed');
+    }
+  };
+
   const handleSend = async () => {
     setSending(true);
     setError(null);
     try {
-      const res = await fetch(endpointUrl, {
+      const target = endpointUrl.startsWith('http')
+        ? endpointUrl
+        : `${getApiUrl()}${endpointUrl}`;
+      const res = await fetch(target, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         credentials: 'include',
@@ -266,15 +294,14 @@ export function SendReportModal({
 
         {/* Footer */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-800 bg-zinc-900/50 px-6 py-4">
-          <a
-            href={pdfUrl.startsWith('http') ? pdfUrl : `${API_URL}${pdfUrl}`}
-            target="_blank"
-            rel="noreferrer"
+          <button
+            type="button"
+            onClick={handleDownloadPdf}
             className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
           >
             <Download className="h-3.5 w-3.5" />
             <span>Download PDF</span>
-          </a>
+          </button>
 
           <div className="flex items-center gap-2">
             <button

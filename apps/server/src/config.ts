@@ -9,6 +9,14 @@ dotenv.config({ path: path.resolve(__dirname, '../.env') });
 export const config = {
   port: Number(process.env.PORT || 4000),
   corsOrigin: process.env.CORS_ORIGIN || 'http://localhost:3000',
+  appUrl:
+    process.env.APP_URL ||
+    process.env.NEXT_PUBLIC_APP_URL ||
+    (process.env.CORS_ORIGIN && !process.env.CORS_ORIGIN.includes('localhost')
+      ? process.env.CORS_ORIGIN
+      : process.env.RENDER
+        ? 'https://vinxa-eosin.vercel.app'
+        : 'http://localhost:3000'),
   dataDir: path.resolve(__dirname, '../data'),
   recordingsDir: path.resolve(__dirname, '../data/recordings'),
   sttProvider: process.env.STT_PROVIDER || 'auto',
