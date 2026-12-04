@@ -39,7 +39,7 @@ interface UserRow {
 
 const COOKIE_NAME = 'vinxa_session';
 
-function signSession(userId: string): string {
+export function signSession(userId: string): string {
   const sig = crypto
     .createHmac('sha256', config.sessionSecret)
     .update(userId)
@@ -81,8 +81,12 @@ export function getSessionUser(req: Request): (AuthUser & {
   refreshToken: string | null;
   tokenExpiresAt: number | null;
 }) | null {
+  const authHeader = req.headers.authorization || '';
+  const bearerToken = authHeader.startsWith('Bearer ')
+    ? authHeader.slice(7).trim()
+    : '';
   const cookies = parseCookies(req);
-  const token = cookies[COOKIE_NAME];
+  const token = bearerToken || cookies[COOKIE_NAME];
   if (!token) return null;
   const userId = verifySession(token);
   if (!userId) return null;

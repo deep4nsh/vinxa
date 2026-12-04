@@ -9,6 +9,7 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  Download,
   ExternalLink,
   Globe,
   HelpCircle,
@@ -1500,8 +1501,33 @@ export function MeetingWorkspace() {
               </button>
             </div>
 
-            <div className="flex justify-center rounded-xl bg-white p-4">
-              <QRCodeSVG value={shareUrl} size={180} />
+            <div className="flex flex-col items-center rounded-xl bg-white p-4">
+              <QRCodeSVG
+                id="vinxa-share-qr"
+                value={shareUrl}
+                size={192}
+                level="M"
+                includeMargin
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const svg = document.getElementById('vinxa-share-qr');
+                  if (!svg) return;
+                  const xml = new XMLSerializer().serializeToString(svg);
+                  const blob = new Blob([xml], { type: 'image/svg+xml;charset=utf-8' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = 'vinxa-meeting-qr.svg';
+                  a.click();
+                  URL.revokeObjectURL(url);
+                }}
+                className="mt-2 inline-flex items-center gap-1 rounded-lg border border-zinc-300 bg-zinc-100 px-2.5 py-1 text-[11px] font-semibold text-zinc-800 hover:bg-zinc-200"
+              >
+                <Download className="h-3 w-3" />
+                <span>Download QR</span>
+              </button>
             </div>
 
             <div className="mt-4 flex items-center gap-2">

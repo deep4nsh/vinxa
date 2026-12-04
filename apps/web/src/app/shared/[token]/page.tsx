@@ -3,9 +3,9 @@
 import { Suspense, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
-import { Lock } from 'lucide-react';
+import { Download, Lock } from 'lucide-react';
 import type { MeetingDetail } from '@vinxa/shared';
-import { api } from '@/lib/api';
+import { API_URL, api } from '@/lib/api';
 import { formatTime } from '@/lib/format';
 import { AudioPlayerBar } from '@/components/AudioPlayerBar';
 import { NotesView } from '@/components/NotesView';
@@ -67,10 +67,21 @@ function SharedNotesContent() {
             </div>
           </div>
 
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-700 bg-zinc-800 px-3 py-1 text-xs font-medium text-zinc-300">
-            <Lock className="h-3 w-3" />
-            <span>Read-Only Shared Notes</span>
-          </span>
+          <div className="flex items-center gap-2">
+            <a
+              href={`${API_URL}/api/shared/${encodeURIComponent(params.token)}/report.pdf`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-full bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>Download PDF</span>
+            </a>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-700 bg-zinc-800 px-3 py-1 text-xs font-medium text-zinc-300">
+              <Lock className="h-3 w-3" />
+              <span>Read-Only Shared Notes</span>
+            </span>
+          </div>
         </div>
       </header>
 

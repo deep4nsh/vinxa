@@ -20,7 +20,7 @@ import {
   updateMeeting,
 } from '../db.js';
 import { generateMeetingNotes } from '../ai/summarizer.js';
-import { sendMeetingReport } from '../bot/report.js';
+import { getMeetingPdfForDownload, sendMeetingReport } from '../bot/report.js';
 import { answerMeetingQuestion } from '../ai/qa.js';
 import { detectDecisionDrift } from '../ai/drift.js';
 import { closeMeetingSession } from '../ws/gateway.js';
@@ -37,6 +37,7 @@ import {
   exchangeGoogleCode,
   getSessionUser,
   setSessionCookie,
+  signSession,
 } from '../auth/google.js';
 import { enqueueGnaniRequest } from '../stt/gnani.js';
 
@@ -408,6 +409,24 @@ meetingsRouter.get('/shared/:token', (req, res) => {
   });
 });
 
+meetingsRouter.get('/shared/:token/report.pdf', async (req, res) => {
+  const detail = getMeetingByShareToken(req.params.token);
+  if (!detail) {
+    res.status(404).json({ error: 'Shared meeting not found' });
+    return;
+  }
+  try {
+    const { filename, buffer } = await getMeetingPdfForDownload({ meetingId: detail.id });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.send(buffer);
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Failed to generate PDF',
+    });
+  }
+});
+
 meetingsRouter.get('/shared/:token/audio', (req, res) => {
   const detail = getMeetingByShareToken(req.params.token);
   if (!detail) {
@@ -527,12 +546,13 @@ meetingsRouter.get('/auth/google/callback', async (req, res) => {
   try {
     const user = await exchangeGoogleCode(code);
     setSessionCookie(res, user.id);
+    const token = signSession(user.id);
     // Auto-populate reminderEmail if not set yet
     const cal = getCalendarSettings();
     if (!cal.reminderEmail) {
       saveCalendarSettings({ ...cal, reminderEmail: user.email });
     }
-    res.redirect(`${config.corsOrigin}/`);
+    res.redirect(`${config.corsOrigin}/#session=${encodeURIComponent(token)}`);
   } catch (err) {
     console.error('Google OAuth callback error:', err);
     res.redirect(`${config.corsOrigin}/?authError=oauth_failed`);

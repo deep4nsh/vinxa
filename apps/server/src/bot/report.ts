@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { BotSession, MeetingDetail } from '@vinxa/shared';
 import {
   getBotSession,
@@ -38,7 +39,7 @@ export function buildMeetingReportHtml(
   const uniqueParticipants = Array.from(new Set(participants.filter(Boolean)));
 
   const shareUrl = meeting.shareToken
-    ? `${config.corsOrigin}/share/${meeting.shareToken}`
+    ? `${config.corsOrigin}/shared/${meeting.shareToken}`
     : `${config.corsOrigin}/?meetingId=${encodeURIComponent(meeting.id)}`;
 
   const listItems = (items: string[], emptyText: string) =>
@@ -226,9 +227,16 @@ export async function getMeetingPdfForDownload(input: {
   if (!targetMeetingId) {
     throw new Error('Bot session or meeting not found');
   }
-  const meeting = await ensureBotMeetingNotes(targetMeetingId);
+  let meeting = await ensureBotMeetingNotes(targetMeetingId);
   if (!meeting) {
     throw new Error('Meeting not found');
+  }
+
+  // Ensure a public read-only shareToken exists so emailed links work for all recipients
+  if (!meeting.shareToken) {
+    const token = crypto.randomBytes(16).toString('hex');
+    updateMeeting(meeting.id, { shareToken: token });
+    meeting = { ...meeting, shareToken: token };
   }
   const buffer = await generateMeetingPdfBuffer(meeting, bot);
   const slug = meeting.title
@@ -268,9 +276,16 @@ export async function sendMeetingReport(input: {
     throw new Error('Bot session or meeting not found');
   }
 
-  const meeting = await ensureBotMeetingNotes(targetMeetingId);
+  let meeting = await ensureBotMeetingNotes(targetMeetingId);
   if (!meeting) {
     throw new Error('Meeting not found');
+  }
+
+  // Ensure a public read-only shareToken exists so emailed links work for all recipients
+  if (!meeting.shareToken) {
+    const token = crypto.randomBytes(16).toString('hex');
+    updateMeeting(meeting.id, { shareToken: token });
+    meeting = { ...meeting, shareToken: token };
   }
 
   const memberSet = new Set<string>();
