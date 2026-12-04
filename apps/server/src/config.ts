@@ -1,0 +1,28 @@
+import dotenv from 'dotenv';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+dotenv.config({ path: path.resolve(__dirname, '../../../.env') });
+dotenv.config({ path: path.resolve(__dirname, '../.env') });
+
+export const config = {
+  port: Number(process.env.PORT || 4000),
+  corsOrigin: process.env.CORS_ORIGIN || 'http://localhost:3000',
+  dataDir: path.resolve(__dirname, '../data'),
+  recordingsDir: path.resolve(__dirname, '../data/recordings'),
+  sttProvider: process.env.STT_PROVIDER || 'auto',
+  deepgramApiKey: process.env.DEEPGRAM_API_KEY || '',
+  llmProvider: process.env.LLM_PROVIDER || 'auto',
+  geminiApiKey: process.env.GEMINI_API_KEY || '',
+  geminiModel: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
+  openaiApiKey: process.env.OPENAI_API_KEY || '',
+  openaiModel: process.env.OPENAI_MODEL || 'gpt-4o-mini',
+  defaultWebhookUrl: process.env.DEFAULT_WEBHOOK_URL || '',
+  googleClientId: process.env.GOOGLE_CLIENT_ID || '',
+  googleClientSecret: process.env.GOOGLE_CLIENT_SECRET || '',
+  googleRedirectUri:
+    process.env.GOOGLE_REDIRECT_URI ||
+    `http://localhost:${Number(process.env.PORT || 4000)}/api/auth/google/callback`,
+  sessionSecret: process.env.SESSION_SECRET || 'vinxa-dev-session-secret-change-me',
+};

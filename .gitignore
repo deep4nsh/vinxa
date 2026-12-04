@@ -1,0 +1,9 @@
+node_modules/
+.env
+.env.local
+dist/
+.next/
+apps/server/data/
+*.db
+*.db-wal
+*.db-shm

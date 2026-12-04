@@ -1,0 +1,17 @@
+{
+  "name": "vinxa",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n WEB,API -c cyan,magenta \"npm run dev --workspace=apps/web\" \"npm run dev --workspace=apps/server\"",
+    "build": "npm run build --workspace=packages/shared && npm run build --workspace=apps/server && npm run build --workspace=apps/web",
+    "start": "concurrently -n WEB,API -c cyan,magenta \"npm run start --workspace=apps/web\" \"npm run start --workspace=apps/server\""
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}
