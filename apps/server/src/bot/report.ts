@@ -38,10 +38,9 @@ export function buildMeetingReportHtml(
     : meeting.speakers.map((s) => s.displayName);
   const uniqueParticipants = Array.from(new Set(participants.filter(Boolean)));
 
-  const baseAppUrl = config.appUrl.replace(/\/$/, '');
   const shareUrl = meeting.shareToken
-    ? `${baseAppUrl}/shared/${meeting.shareToken}`
-    : `${baseAppUrl}/?meetingId=${encodeURIComponent(meeting.id)}`;
+    ? `${config.corsOrigin}/shared/${meeting.shareToken}`
+    : `${config.corsOrigin}/?meetingId=${encodeURIComponent(meeting.id)}`;
 
   const listItems = (items: string[], emptyText: string) =>
     items.length > 0

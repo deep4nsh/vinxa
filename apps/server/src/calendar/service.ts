@@ -239,7 +239,7 @@ export function startReminderScheduler(): void {
             .get(ev.uid);
           if (already) continue;
 
-          const launchUrl = `${config.appUrl.replace(/\/$/, '')}/?title=${encodeURIComponent(
+          const launchUrl = `${config.corsOrigin}/?title=${encodeURIComponent(
             ev.title
           )}&source=both`;
           await sendMeetingReminderEmail({
