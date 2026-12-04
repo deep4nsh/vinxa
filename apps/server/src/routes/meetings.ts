@@ -21,6 +21,7 @@ import {
 } from '../db.js';
 import { generateMeetingNotes } from '../ai/summarizer.js';
 import { answerMeetingQuestion } from '../ai/qa.js';
+import { detectDecisionDrift } from '../ai/drift.js';
 import { closeMeetingSession } from '../ws/gateway.js';
 import {
   fetchGoogleCalendarEvents,
@@ -82,6 +83,11 @@ meetingsRouter.get('/meetings/:id', (req, res) => {
     return;
   }
   res.json(detail);
+});
+
+meetingsRouter.get('/meetings/:id/drift', async (req, res) => {
+  const items = await detectDecisionDrift(req.params.id);
+  res.json({ items });
 });
 
 meetingsRouter.patch('/meetings/:id', (req, res) => {

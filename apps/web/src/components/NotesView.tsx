@@ -10,9 +10,11 @@ import {
   Clock,
   Copy,
   Edit3,
+  GitCompareArrows,
   HelpCircle,
   ListChecks,
   Play,
+  Printer,
   Send,
   Sparkles,
   Users,
@@ -20,9 +22,21 @@ import {
 import type { MeetingDetail } from '@vinxa/shared';
 import { formatTime, getSpeakerBadgeClass } from '@/lib/format';
 
+export interface DriftItem {
+  decisionId: string;
+  currentText: string;
+  previousText: string;
+  previousMeetingId: string;
+  previousMeetingTitle: string;
+  previousMeetingDate: string;
+  kind: 'updated' | 'conflict';
+}
+
 interface NotesViewProps {
   meeting: MeetingDetail;
   readOnly?: boolean;
+  driftItems?: DriftItem[];
+  onOpenMeeting?: (meetingId: string) => void;
   onSeekAudio?: (seconds: number) => void;
   onRenameSpeaker?: (speakerId: string, newName: string) => Promise<void>;
   onUpdateAction?: (
@@ -36,6 +50,8 @@ interface NotesViewProps {
 export function NotesView({
   meeting,
   readOnly = false,
+  driftItems = [],
+  onOpenMeeting,
   onSeekAudio,
   onRenameSpeaker,
   onUpdateAction,
@@ -197,8 +213,15 @@ export function NotesView({
               </div>
               <div className="flex items-center gap-3">
                 <button
+                  onClick={() => window.print()}
+                  className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-xs text-zinc-200 hover:bg-zinc-700 transition print:hidden"
+                >
+                  <Printer className="h-3 w-3" />
+                  <span>Print / PDF</span>
+                </button>
+                <button
                   onClick={handleCopyMarkdown}
-                  className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-xs text-zinc-200 hover:bg-zinc-700 transition"
+                  className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-xs text-zinc-200 hover:bg-zinc-700 transition print:hidden"
                 >
                   {copiedMd ? (
                     <>
@@ -254,24 +277,46 @@ export function NotesView({
               </p>
             ) : (
               <ul className="space-y-3">
-                {notes.decisions.map((d) => (
-                  <li
-                    key={d.id}
-                    className="rounded-lg border border-zinc-800 bg-zinc-950/60 p-3"
-                  >
-                    <p className="text-sm text-zinc-200">{d.text}</p>
-                    {d.timestamp !== null && d.timestamp !== undefined && (
-                      <button
-                        onClick={() => onSeekAudio?.(d.timestamp!)}
-                        className="mt-2 inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-300 hover:bg-emerald-500/20 transition"
-                        title="Jump to audio evidence"
-                      >
-                        <Play className="h-3 w-3 fill-current" />
-                        <span>Evidence {formatTime(d.timestamp)}</span>
-                      </button>
-                    )}
-                  </li>
-                ))}
+                {notes.decisions.map((d) => {
+                  const drift = driftItems.find((x) => x.decisionId === d.id);
+                  return (
+                    <li
+                      key={d.id}
+                      className="rounded-lg border border-zinc-800 bg-zinc-950/60 p-3"
+                    >
+                      <p className="text-sm text-zinc-200">{d.text}</p>
+                      {d.timestamp !== null && d.timestamp !== undefined && (
+                        <button
+                          onClick={() => onSeekAudio?.(d.timestamp!)}
+                          className="mt-2 inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-300 hover:bg-emerald-500/20 transition"
+                          title="Jump to audio evidence"
+                        >
+                          <Play className="h-3 w-3 fill-current" />
+                          <span>Evidence {formatTime(d.timestamp)}</span>
+                        </button>
+                      )}
+                      {drift && (
+                        <div className="mt-2.5 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs">
+                          <div className="flex items-center gap-1.5 font-semibold text-amber-300">
+                            <GitCompareArrows className="h-3.5 w-3.5" />
+                            <span>Decision Drift Detected</span>
+                          </div>
+                          <p className="mt-1 text-amber-100/90">
+                            Previously in{' '}
+                            <button
+                              disabled={!onOpenMeeting}
+                              onClick={() => onOpenMeeting?.(drift.previousMeetingId)}
+                              className="underline hover:text-white disabled:no-underline"
+                            >
+                              {drift.previousMeetingTitle}
+                            </button>
+                            : &ldquo;{drift.previousText}&rdquo;
+                          </p>
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </div>
