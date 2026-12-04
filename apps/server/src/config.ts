@@ -40,7 +40,7 @@ export const config = {
   recallApiKey: process.env.RECALL_API_KEY || '',
   recallRegion: process.env.RECALL_REGION || 'us-west-2',
   recallWebhookSecret: process.env.RECALL_WEBHOOK_SECRET || '',
-  botName: process.env.BOT_NAME || 'Vinxa Notetaker',
+  botName: process.env.BOT_NAME || 'Escape Bot',
   botHeadless: process.env.BOT_HEADLESS !== 'false',
   botProfileDir: path.resolve(__dirname, '../data/bot-chrome-profile'),
   superAdminEmails: (process.env.SUPER_ADMIN_EMAILS || '')
