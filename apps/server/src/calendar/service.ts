@@ -66,25 +66,37 @@ export async function fetchUpcomingEvents(): Promise<CalendarEvent[]> {
   return parseIcsEvents(text, 48);
 }
 
-export async function fetchGoogleCalendarEvents(userId: string): Promise<CalendarEvent[]> {
+export async function fetchGoogleCalendarEvents(userId: string): Promise<{
+  events: CalendarEvent[];
+  error?: string;
+}> {
   const token = await getValidGoogleAccessToken(userId);
-  if (!token) return [];
+  if (!token) {
+    return { events: [], error: 'Google session expired. Please sign in again.' };
+  }
 
-  const timeMin = new Date(Date.now() - 15 * 60 * 1000).toISOString();
-  const timeMax = new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString();
+  // Fetch 14 days back (for past meetings/history) and 14 days ahead
+  const timeMin = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString();
+  const timeMax = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString();
   const params = new URLSearchParams({
     timeMin,
     timeMax,
     singleEvents: 'true',
     orderBy: 'startTime',
-    maxResults: '20',
+    maxResults: '100',
   });
 
   const res = await fetch(
     `https://www.googleapis.com/calendar/v3/calendars/primary/events?${params.toString()}`,
     { headers: { Authorization: `Bearer ${token}` } }
   );
-  if (!res.ok) return [];
+  if (!res.ok) {
+    const errBody = await res.text().catch(() => res.statusText);
+    return {
+      events: [],
+      error: `Google Calendar API (${res.status}): ${errBody.slice(0, 200)}`,
+    };
+  }
 
   const data = (await res.json()) as {
     items?: Array<{
@@ -98,7 +110,7 @@ export async function fetchGoogleCalendarEvents(userId: string): Promise<Calenda
     }>;
   };
 
-  return (data.items || [])
+  const events = (data.items || [])
     .filter((item) => item.start?.dateTime || item.start?.date)
     .map((item) => {
       const combined = `${item.hangoutLink || ''}\n${item.location || ''}\n${item.description || ''}`;
@@ -114,6 +126,8 @@ export async function fetchGoogleCalendarEvents(userId: string): Promise<Calenda
         description: item.description ? item.description.slice(0, 300) : null,
       };
     });
+
+  return { events };
 }
 
 export async function sendMeetingReminderEmail(input: {

@@ -40,6 +40,7 @@ import { API_URL, api } from '@/lib/api';
 import { formatTime, getSpeakerBadgeClass } from '@/lib/format';
 import { LiveInsight, useAudioRecorder } from '@/hooks/useAudioRecorder';
 import { AudioPlayerBar } from '@/components/AudioPlayerBar';
+import { CalendarView } from '@/components/CalendarView';
 import { NotesView } from '@/components/NotesView';
 
 const LANGUAGES = [
@@ -72,6 +73,7 @@ export function MeetingWorkspace() {
     }>
   >([]);
   const [calendarMsg, setCalendarMsg] = useState<string | null>(null);
+  const [calendarError, setCalendarError] = useState<string | null>(null);
   const [authUser, setAuthUser] = useState<{
     id: string;
     email: string;
@@ -120,15 +122,25 @@ export function MeetingWorkspace() {
     }
   }, []);
 
+  const refreshCalendar = useCallback(async () => {
+    try {
+      const r = await api.getCalendarEvents();
+      setCalendarEvents(r.events);
+      setCalendarError(r.error || null);
+    } catch (err) {
+      setCalendarError(
+        err instanceof Error ? err.message : 'Failed to load calendar'
+      );
+    }
+  }, []);
+
   useEffect(() => {
     loadMeetings();
     api
       .getAuthMe()
       .then((res) => {
         setAuthUser(res.user);
-        if (res.user) {
-          api.getCalendarEvents().then((r) => setCalendarEvents(r.events)).catch(() => {});
-        }
+        if (res.user) refreshCalendar();
       })
       .catch(() => {});
 
@@ -138,9 +150,7 @@ export function MeetingWorkspace() {
         setIcsUrl(s.icsUrl);
         setReminderEmail(s.reminderEmail);
         setLeadMinutes(s.leadMinutes);
-        if (s.icsUrl) {
-          api.getCalendarEvents().then((r) => setCalendarEvents(r.events)).catch(() => {});
-        }
+        if (s.icsUrl) refreshCalendar();
       })
       .catch(() => {});
 
@@ -526,205 +536,43 @@ export function MeetingWorkspace() {
         )}
 
         {activeTab === 'calendar' ? (
-          <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col overflow-y-auto p-8">
-            <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h1 className="text-2xl font-bold text-white">
-                  Calendar Sync & Pre-Meeting Reminders
-                </h1>
-                <p className="mt-1 text-sm text-zinc-400">
-                  Sign in with Google for automatic calendar sync, or paste any
-                  Google / Outlook / Apple
-                  <code className="mx-1 rounded bg-zinc-800 px-1.5 py-0.5 text-xs text-indigo-300">
-                    .ics
-                  </code>
-                  feed URL.
-                </p>
-              </div>
-              {authUser ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-300">
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  <span>Google Calendar Connected</span>
-                </span>
-              ) : (
-                <a
-                  href={`${API_URL}/api/auth/google`}
-                  className="rounded-xl bg-white px-3.5 py-2 text-xs font-semibold text-zinc-900 hover:bg-zinc-200 transition"
-                >
-                  Connect Google Calendar
-                </a>
-              )}
-            </div>
-
-            <div className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-6 space-y-4">
-              <div>
-                <label className="mb-1.5 block text-xs font-medium text-zinc-300">
-                  Calendar Secret iCal (.ics) URL
-                </label>
-                <input
-                  value={icsUrl}
-                  onChange={(e) => setIcsUrl(e.target.value)}
-                  placeholder="https://calendar.google.com/calendar/ical/.../basic.ics"
-                  className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 outline-none focus:border-indigo-500"
-                />
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium text-zinc-300">
-                    Reminder Email (optional)
-                  </label>
-                  <input
-                    type="email"
-                    value={reminderEmail}
-                    onChange={(e) => setReminderEmail(e.target.value)}
-                    placeholder="you@company.com"
-                    className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 outline-none focus:border-indigo-500"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium text-zinc-300">
-                    Notify Before Call (minutes)
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={30}
-                    value={leadMinutes}
-                    onChange={(e) => setLeadMinutes(Number(e.target.value) || 2)}
-                    className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-indigo-500"
-                  />
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3 pt-1">
-                <button
-                  onClick={async () => {
-                    setCalendarMsg('Saving & syncing...');
-                    try {
-                      await api.saveCalendarSettings({
-                        icsUrl,
-                        reminderEmail,
-                        leadMinutes,
-                      });
-                      const res = await api.getCalendarEvents();
-                      setCalendarEvents(res.events);
-                      setCalendarMsg(
-                        res.error
-                          ? res.error
-                          : `Synced ${res.events.length} upcoming event(s).`
-                      );
-                    } catch (err) {
-                      setCalendarMsg(
-                        err instanceof Error ? err.message : 'Sync failed'
-                      );
-                    }
-                  }}
-                  className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 transition"
-                >
-                  Save & Sync Calendar
-                </button>
-
-                <button
-                  onClick={async () => {
-                    if (typeof Notification !== 'undefined') {
-                      const perm = await Notification.requestPermission();
-                      setCalendarMsg(`Browser notifications: ${perm}`);
-                    }
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-800 px-3.5 py-2 text-xs font-medium text-zinc-200 hover:bg-zinc-700"
-                >
-                  <Bell className="h-3.5 w-3.5" />
-                  <span>Enable Browser Alerts</span>
-                </button>
-
-                {calendarMsg && (
-                  <span className="text-xs text-indigo-300">{calendarMsg}</span>
-                )}
-              </div>
-            </div>
-
-            <div className="mt-6 space-y-3">
-              <div className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                Upcoming Meetings ({calendarEvents.length})
-              </div>
-              {calendarEvents.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-zinc-800 p-6 text-center text-xs text-zinc-500">
-                  No upcoming events loaded yet. Paste your Google/Outlook
-                  `.ics` URL above and click Save & Sync.
-                </div>
-              ) : (
-                calendarEvents.map((ev) => (
-                  <div
-                    key={ev.uid}
-                    className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-zinc-800 bg-zinc-900/50 p-4"
-                  >
-                    <div>
-                      <div className="text-sm font-semibold text-white">
-                        {ev.title}
-                      </div>
-                      <div className="mt-0.5 text-xs text-zinc-400">
-                        {new Date(ev.startTime).toLocaleString([], {
-                          weekday: 'short',
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
-                        {ev.meetingUrl && ' • Video link detected'}
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      {reminderEmail && (
-                        <button
-                          onClick={async () => {
-                            const launchUrl = `${window.location.origin}/?title=${encodeURIComponent(
-                              ev.title
-                            )}&source=both`;
-                            const r = await api.sendCalendarNotify({
-                              to: reminderEmail,
-                              eventTitle: ev.title,
-                              startTime: ev.startTime,
-                              launchUrl,
-                              meetingUrl: ev.meetingUrl,
-                            });
-                            setCalendarMsg(
-                              r.sent
-                                ? `Reminder sent to ${reminderEmail}`
-                                : r.note || 'Preview ready'
-                            );
-                          }}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs text-zinc-200 hover:bg-zinc-700"
-                        >
-                          <Mail className="h-3.5 w-3.5" />
-                          <span>Email Link</span>
-                        </button>
-                      )}
-
-                      {ev.meetingUrl && (
-                        <a
-                          href={ev.meetingUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs text-zinc-200 hover:bg-zinc-700"
-                        >
-                          <ExternalLink className="h-3.5 w-3.5" />
-                          <span>Join Call</span>
-                        </a>
-                      )}
-
-                      <button
-                        onClick={() => handleStartRecording(ev.title, 'both')}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
-                      >
-                        <Radio className="h-3.5 w-3.5" />
-                        <span>Start Transcribing</span>
-                      </button>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
+          <CalendarView
+            googleConnected={Boolean(authUser)}
+            events={calendarEvents}
+            meetings={meetings}
+            icsUrl={icsUrl}
+            reminderEmail={reminderEmail}
+            leadMinutes={leadMinutes}
+            calendarError={calendarError}
+            onRefresh={refreshCalendar}
+            onSaveSettings={async (s) => {
+              await api.saveCalendarSettings(s);
+              setIcsUrl(s.icsUrl);
+              setReminderEmail(s.reminderEmail);
+              setLeadMinutes(s.leadMinutes);
+              await refreshCalendar();
+            }}
+            onStartRecording={(title, src) => handleStartRecording(title, src)}
+            onSelectMeeting={(id) => handleSelectMeeting(id)}
+            onSendReminderEmail={async (ev) => {
+              if (!reminderEmail) return;
+              const launchUrl = `${window.location.origin}/?title=${encodeURIComponent(
+                ev.title
+              )}&source=both`;
+              const r = await api.sendCalendarNotify({
+                to: reminderEmail,
+                eventTitle: ev.title,
+                startTime: ev.startTime,
+                launchUrl,
+                meetingUrl: ev.meetingUrl,
+              });
+              setCalendarMsg(
+                r.sent
+                  ? `Reminder sent to ${reminderEmail}`
+                  : r.note || 'Email preview ready'
+              );
+            }}
+          />
         ) : activeTab === 'qa' ? (
           <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col overflow-y-auto p-8">
             <div className="mb-6">

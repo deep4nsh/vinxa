@@ -468,14 +468,20 @@ meetingsRouter.post('/auth/logout', (_req, res) => {
 meetingsRouter.get('/calendar/events', async (req, res) => {
   try {
     const user = getSessionUser(req);
-    const [googleEvents, icsEvents] = await Promise.all([
-      user ? fetchGoogleCalendarEvents(user.id) : Promise.resolve([]),
+    const [googleRes, icsEvents] = await Promise.all([
+      user
+        ? fetchGoogleCalendarEvents(user.id)
+        : Promise.resolve({ events: [], error: undefined }),
       fetchUpcomingEvents().catch(() => []),
     ]);
-    const merged = [...googleEvents, ...icsEvents].sort(
+    const merged = [...googleRes.events, ...icsEvents].sort(
       (a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime()
     );
-    res.json({ events: merged, googleConnected: Boolean(user) });
+    res.json({
+      events: merged,
+      googleConnected: Boolean(user),
+      error: googleRes.error,
+    });
   } catch (err) {
     res.status(400).json({
       error: err instanceof Error ? err.message : 'Failed to fetch calendar',
