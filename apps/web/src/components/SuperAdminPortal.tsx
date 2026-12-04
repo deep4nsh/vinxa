@@ -19,7 +19,7 @@ import type {
   MeetingDetail,
   SuperAdmin,
 } from '@vinxa/shared';
-import { API_URL, authHeaders } from '@/lib/api';
+import { API_URL, authHeaders, getApiUrl } from '@/lib/api';
 import { SendReportModal } from '@/components/SendReportModal';
 
 interface SuperAdminPortalProps {
@@ -197,12 +197,15 @@ export function SuperAdminPortal({ onOpenMeeting }: SuperAdminPortalProps) {
       {authError && (
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-rose-500/30 bg-rose-500/10 px-6 py-3 text-xs text-rose-200">
           <span>{authError}</span>
-          <a
-            href={`${API_URL}/api/auth/google`}
+          <button
+            type="button"
+            onClick={() => {
+              window.location.href = `${getApiUrl()}/api/auth/google`;
+            }}
             className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-zinc-900 hover:bg-zinc-200"
           >
             Sign in with Google
-          </a>
+          </button>
         </div>
       )}
 

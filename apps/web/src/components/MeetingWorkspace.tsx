@@ -39,7 +39,7 @@ import type {
   QAResponse,
   TranscriptSegment,
 } from '@vinxa/shared';
-import { API_URL, api } from '@/lib/api';
+import { API_URL, api, getApiUrl } from '@/lib/api';
 import { formatTime, getSpeakerBadgeClass } from '@/lib/format';
 import {
   detectPlatformFromText,
@@ -748,8 +748,11 @@ export function MeetingWorkspace() {
               </button>
             </div>
           ) : (
-            <a
-              href={`${API_URL}/api/auth/google`}
+            <button
+              type="button"
+              onClick={() => {
+                window.location.href = `${getApiUrl()}/api/auth/google`;
+              }}
               className="flex w-full items-center justify-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs font-semibold text-zinc-100 hover:bg-zinc-800 transition"
             >
               <svg className="h-4 w-4" viewBox="0 0 24 24">
@@ -771,7 +774,7 @@ export function MeetingWorkspace() {
                 />
               </svg>
               <span>Sign in with Google</span>
-            </a>
+            </button>
           )}
         </div>
       </aside>

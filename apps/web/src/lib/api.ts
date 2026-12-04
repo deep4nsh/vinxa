@@ -8,16 +8,24 @@ import type {
   Speaker,
 } from '@vinxa/shared';
 
-export const API_URL =
-  process.env.NEXT_PUBLIC_API_URL ||
-  (typeof window !== 'undefined' && window.location.hostname.endsWith('.vercel.app')
-    ? 'https://vinxa-jn4t.onrender.com'
-    : 'http://localhost:4000');
-export const WS_URL =
-  process.env.NEXT_PUBLIC_WS_URL ||
-  (typeof window !== 'undefined' && window.location.hostname.endsWith('.vercel.app')
-    ? 'wss://vinxa-jn4t.onrender.com'
-    : 'ws://localhost:4000');
+export function getApiUrl(): string {
+  if (process.env.NEXT_PUBLIC_API_URL) return process.env.NEXT_PUBLIC_API_URL;
+  if (typeof window !== 'undefined' && window.location.hostname.endsWith('.vercel.app')) {
+    return 'https://vinxa-jn4t.onrender.com';
+  }
+  return 'http://localhost:4000';
+}
+
+export function getWsUrl(): string {
+  if (process.env.NEXT_PUBLIC_WS_URL) return process.env.NEXT_PUBLIC_WS_URL;
+  if (typeof window !== 'undefined' && window.location.hostname.endsWith('.vercel.app')) {
+    return 'wss://vinxa-jn4t.onrender.com';
+  }
+  return 'ws://localhost:4000';
+}
+
+export const API_URL = getApiUrl();
+export const WS_URL = getWsUrl();
 
 const SESSION_KEY = 'vinxa_session_token';
 
@@ -47,7 +55,7 @@ export function authHeaders(): Record<string, string> {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, {
+  const res = await fetch(`${getApiUrl()}${path}`, {
     ...init,
     credentials: 'include',
     headers: {

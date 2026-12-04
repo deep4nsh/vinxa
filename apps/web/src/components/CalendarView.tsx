@@ -22,7 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import type { AudioSourceMode, BotAttendee, BotSession, Meeting } from '@vinxa/shared';
-import { API_URL, authHeaders } from '@/lib/api';
+import { API_URL, authHeaders, getApiUrl } from '@/lib/api';
 import { formatTime } from '@/lib/format';
 import { detectPlatformFromText } from '@/hooks/useAudioRecorder';
 import { SendReportModal } from '@/components/SendReportModal';
@@ -484,12 +484,15 @@ export function CalendarView({
               <span>Google Calendar Synced</span>
             </span>
           ) : (
-            <a
-              href={`${API_URL}/api/auth/google`}
+            <button
+              type="button"
+              onClick={() => {
+                window.location.href = `${getApiUrl()}/api/auth/google`;
+              }}
               className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-zinc-900 hover:bg-zinc-200 transition"
             >
               Connect Google Calendar
-            </a>
+            </button>
           )}
         </div>
 
@@ -658,10 +661,10 @@ export function CalendarView({
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               {/* Google Calendar */}
               <a
-                href={`${API_URL}/api/auth/google`}
+                href="#connect-google"
                 onClick={async (e) => {
+                  e.preventDefault();
                   if (googleConnected && icsUrl) {
-                    e.preventDefault();
                     setDraftIcs('');
                     await onSaveSettings({
                       icsUrl: '',
@@ -670,7 +673,9 @@ export function CalendarView({
                     });
                     setSelectedProvider(null);
                     setStatusMsg('Switched to Google Calendar.');
+                    return;
                   }
+                  window.location.href = `${getApiUrl()}/api/auth/google`;
                 }}
                 className={`flex items-center gap-3 rounded-xl border p-3.5 text-left transition ${
                   googleConnected && !icsUrl
