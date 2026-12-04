@@ -179,16 +179,15 @@ export async function sendMeetingReminderEmail(input: {
     <div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:24px;background:#09090b;color:#f4f4f5;border-radius:12px;">
       <h2 style="margin:0 0 8px;color:#fff;">Meeting Starting Soon</h2>
       <p style="margin:0 0 16px;color:#a1a1aa;"><strong>${input.eventTitle}</strong> starts at ${new Date(
-        input.startTime
-      ).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.</p>
+    input.startTime
+  ).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.</p>
       <a href="${input.launchUrl}" style="display:inline-block;background:#4f46e5;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:600;">
         Start Transcribing in Vinxa
       </a>
-      ${
-        input.meetingUrl
-          ? `<p style="margin:16px 0 0;font-size:13px;color:#a1a1aa;">Call link: <a href="${input.meetingUrl}" style="color:#818cf8;">${input.meetingUrl}</a></p>`
-          : ''
-      }
+      ${input.meetingUrl
+      ? `<p style="margin:16px 0 0;font-size:13px;color:#a1a1aa;">Call link: <a href="${input.meetingUrl}" style="color:#818cf8;">${input.meetingUrl}</a></p>`
+      : ''
+    }
     </div>
   `;
 

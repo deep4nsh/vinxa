@@ -45,38 +45,38 @@ export function buildMeetingReportHtml(
   const listItems = (items: string[], emptyText: string) =>
     items.length > 0
       ? `<ul style="margin:8px 0 0;padding-left:20px;color:#d4d4f8;">${items
-          .map((i) => `<li style="margin:5px 0;color:#e4e4e7;">${escapeHtml(i)}</li>`)
-          .join('')}</ul>`
+        .map((i) => `<li style="margin:5px 0;color:#e4e4e7;">${escapeHtml(i)}</li>`)
+        .join('')}</ul>`
       : `<p style="margin:6px 0 0;color:#71717a;font-size:13px;">${emptyText}</p>`;
 
   const decisionsHtml =
     notes && notes.decisions.length > 0
       ? listItems(
-          notes.decisions.map((d) => d.text),
-          'No decisions recorded.'
-        )
+        notes.decisions.map((d) => d.text),
+        'No decisions recorded.'
+      )
       : `<p style="margin:6px 0 0;color:#71717a;font-size:13px;">No decisions recorded.</p>`;
 
   const actionsHtml =
     notes && notes.actionItems.length > 0
       ? `<div style="margin-top:8px;">${notes.actionItems
-          .map((a) => {
-            const ownerBadge = a.owner
-              ? `<span style="display:inline-block;background:#312e81;color:#c7d2fe;padding:2px 8px;border-radius:999px;font-size:11px;margin-right:6px;">${escapeHtml(
-                  a.owner
-                )}</span>`
-              : '';
-            const dueBadge = a.deadline
-              ? `<span style="display:inline-block;background:#064e3b;color:#a7f3d0;padding:2px 8px;border-radius:999px;font-size:11px;">Due: ${escapeHtml(
-                  a.deadline
-                )}</span>`
-              : '';
-            return `<div style="background:#18181b;border:1px solid #27272a;border-radius:8px;padding:10px 12px;margin:6px 0;">
+        .map((a) => {
+          const ownerBadge = a.owner
+            ? `<span style="display:inline-block;background:#312e81;color:#c7d2fe;padding:2px 8px;border-radius:999px;font-size:11px;margin-right:6px;">${escapeHtml(
+              a.owner
+            )}</span>`
+            : '';
+          const dueBadge = a.deadline
+            ? `<span style="display:inline-block;background:#064e3b;color:#a7f3d0;padding:2px 8px;border-radius:999px;font-size:11px;">Due: ${escapeHtml(
+              a.deadline
+            )}</span>`
+            : '';
+          return `<div style="background:#18181b;border:1px solid #27272a;border-radius:8px;padding:10px 12px;margin:6px 0;">
               <div style="color:#f4f4f5;font-size:13px;font-weight:500;">${escapeHtml(a.task)}</div>
               ${ownerBadge || dueBadge ? `<div style="margin-top:6px;">${ownerBadge}${dueBadge}</div>` : ''}
             </div>`;
-          })
-          .join('')}</div>`
+        })
+        .join('')}</div>`
       : `<p style="margin:6px 0 0;color:#71717a;font-size:13px;">No action items recorded.</p>`;
 
   const chatHtml =
@@ -85,13 +85,13 @@ export function buildMeetingReportHtml(
           <h3 style="margin:0 0 6px;font-size:12px;color:#a5b4fc;text-transform:uppercase;letter-spacing:0.08em;">In-Call Chat</h3>
           <div style="background:#18181b;border:1px solid #27272a;border-radius:10px;padding:12px;font-size:13px;color:#d4d4d8;">
             ${bot.chatMessages
-              .map(
-                (c) =>
-                  `<div style="margin:4px 0;"><strong style="color:#fff;">${escapeHtml(
-                    c.sender
-                  )}:</strong> ${escapeHtml(c.text)}</div>`
-              )
-              .join('')}
+        .map(
+          (c) =>
+            `<div style="margin:4px 0;"><strong style="color:#fff;">${escapeHtml(
+              c.sender
+            )}:</strong> ${escapeHtml(c.text)}</div>`
+        )
+        .join('')}
           </div>
         </div>`
       : '';
@@ -99,22 +99,21 @@ export function buildMeetingReportHtml(
   const transcriptHtml = includeTranscript
     ? `<div style="margin-top:22px;">
         <h3 style="margin:0 0 8px;font-size:12px;color:#a5b4fc;text-transform:uppercase;letter-spacing:0.08em;">Full Transcript (${meeting.segments.length} segments)</h3>
-        ${
-          meeting.segments.length > 0
-            ? `<div style="background:#18181b;border:1px solid #27272a;border-radius:10px;padding:14px;max-height:520px;overflow:auto;font-size:13px;line-height:1.55;color:#d4d4d8;">
+        ${meeting.segments.length > 0
+      ? `<div style="background:#18181b;border:1px solid #27272a;border-radius:10px;padding:14px;max-height:520px;overflow:auto;font-size:13px;line-height:1.55;color:#d4d4d8;">
                 ${meeting.segments
-                  .map(
-                    (seg) =>
-                      `<div style="margin:6px 0;padding-bottom:6px;border-bottom:1px dashed #27272a;"><span style="color:#71717a;font-family:monospace;font-size:11px;">[${formatTimestampSec(
-                        seg.startTime
-                      )}]</span> <strong style="color:#c7d2fe;">${escapeHtml(
-                        seg.speakerName
-                      )}:</strong> ${escapeHtml(seg.text)}</div>`
-                  )
-                  .join('')}
+        .map(
+          (seg) =>
+            `<div style="margin:6px 0;padding-bottom:6px;border-bottom:1px dashed #27272a;"><span style="color:#71717a;font-family:monospace;font-size:11px;">[${formatTimestampSec(
+              seg.startTime
+            )}]</span> <strong style="color:#c7d2fe;">${escapeHtml(
+              seg.speakerName
+            )}:</strong> ${escapeHtml(seg.text)}</div>`
+        )
+        .join('')}
               </div>`
-            : `<p style="margin:6px 0 0;color:#71717a;font-size:13px;">No transcript segments recorded.</p>`
-        }
+      : `<p style="margin:6px 0 0;color:#71717a;font-size:13px;">No transcript segments recorded.</p>`
+    }
       </div>`
     : '';
 
@@ -133,36 +132,34 @@ export function buildMeetingReportHtml(
       <div style="margin-bottom:18px;">
         <h3 style="margin:0 0 8px;font-size:12px;color:#a5b4fc;text-transform:uppercase;letter-spacing:0.08em;">Participants (${uniqueParticipants.length})</h3>
         <div>
-          ${
-            uniqueParticipants.length > 0
-              ? uniqueParticipants
-                  .map(
-                    (p) =>
-                      `<span style="display:inline-block;background:#1e1b4b;border:1px solid #3730a3;color:#e0e7ff;padding:3px 10px;border-radius:999px;font-size:12px;margin:2px 4px 2px 0;">${escapeHtml(
-                        p
-                      )}</span>`
-                  )
-                  .join('')
-              : '<span style="color:#71717a;font-size:13px;">No participants detected</span>'
-          }
+          ${uniqueParticipants.length > 0
+      ? uniqueParticipants
+        .map(
+          (p) =>
+            `<span style="display:inline-block;background:#1e1b4b;border:1px solid #3730a3;color:#e0e7ff;padding:3px 10px;border-radius:999px;font-size:12px;margin:2px 4px 2px 0;">${escapeHtml(
+              p
+            )}</span>`
+        )
+        .join('')
+      : '<span style="color:#71717a;font-size:13px;">No participants detected</span>'
+    }
         </div>
       </div>
 
       <div style="margin-bottom:18px;background:#18181b;border:1px solid #27272a;border-radius:10px;padding:14px 16px;">
         <h3 style="margin:0 0 6px;font-size:12px;color:#a5b4fc;text-transform:uppercase;letter-spacing:0.08em;">Executive Summary</h3>
         <p style="margin:0;font-size:14px;line-height:1.6;color:#e4e4e7;">${escapeHtml(
-          notes?.summary || 'Transcript captured. See the attached PDF and full transcript below.'
-        )}</p>
+      notes?.summary || 'Transcript captured. See the attached PDF and full transcript below.'
+    )}</p>
       </div>
 
-      ${
-        notes && notes.discussionPoints.length > 0
-          ? `<div style="margin-bottom:18px;">
+      ${notes && notes.discussionPoints.length > 0
+      ? `<div style="margin-bottom:18px;">
               <h3 style="margin:0 0 6px;font-size:12px;color:#a5b4fc;text-transform:uppercase;letter-spacing:0.08em;">Key Discussion Points</h3>
               ${listItems(notes.discussionPoints, '')}
             </div>`
-          : ''
-      }
+      : ''
+    }
 
       <div style="margin-bottom:18px;">
         <h3 style="margin:0 0 6px;font-size:12px;color:#a5b4fc;text-transform:uppercase;letter-spacing:0.08em;">Decisions</h3>
@@ -174,17 +171,16 @@ export function buildMeetingReportHtml(
         ${actionsHtml}
       </div>
 
-      ${
-        notes && notes.unresolvedQuestions.length > 0
-          ? `<div style="margin-bottom:18px;">
+      ${notes && notes.unresolvedQuestions.length > 0
+      ? `<div style="margin-bottom:18px;">
               <h3 style="margin:0 0 6px;font-size:12px;color:#a5b4fc;text-transform:uppercase;letter-spacing:0.08em;">Unresolved Questions</h3>
               ${listItems(
-                notes.unresolvedQuestions.map((q) => q.question),
-                ''
-              )}
+        notes.unresolvedQuestions.map((q) => q.question),
+        ''
+      )}
             </div>`
-          : ''
-      }
+      : ''
+    }
 
       ${chatHtml}
       ${transcriptHtml}
@@ -416,8 +412,8 @@ export async function sendMeetingReport(input: {
       note:
         failedTo.length > 0
           ? `Sent to ${sentTo.join(', ') || 'none'}. Failed for: ${failedTo
-              .map((f) => f.email)
-              .join(', ')}`
+            .map((f) => f.email)
+            .join(', ')}`
           : undefined,
     };
   }
