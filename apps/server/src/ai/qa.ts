@@ -29,12 +29,31 @@ Excerpts:
 ${context}`;
 
   let answer: string | null = null;
+  const mode = config.llmProvider;
 
-  try {
-    if (
-      (config.llmProvider === 'auto' || config.llmProvider === 'gemini') &&
-      config.geminiApiKey
-    ) {
+  const tryOpenAICompat = async (baseUrl: string, apiKey: string, model: string) => {
+    const res = await fetch(`${baseUrl.replace(/\/$/, '')}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+      },
+      body: JSON.stringify({
+        model,
+        temperature: 0.2,
+        messages: [{ role: 'user', content: prompt }],
+      }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = (await res.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    return data.choices?.[0]?.message?.content?.trim() || null;
+  };
+
+  const attempts: Array<() => Promise<string | null>> = [];
+  if ((mode === 'auto' || mode === 'gemini') && config.geminiApiKey) {
+    attempts.push(async () => {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${config.geminiModel}:generateContent?key=${config.geminiApiKey}`;
       const res = await fetch(url, {
         method: 'POST',
@@ -44,81 +63,50 @@ ${context}`;
           generationConfig: { temperature: 0.2 },
         }),
       });
-      if (res.ok) {
-        const data = (await res.json()) as {
-          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-        };
-        answer = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || null;
-      }
-    } else if (
-      (config.llmProvider === 'auto' || config.llmProvider === 'openai') &&
-      config.openaiApiKey
-    ) {
-      const res = await fetch('https://api.openai.com/v1/chat/completions', {
+      if (!res.ok) throw new Error(`Gemini ${res.status}`);
+      const data = (await res.json()) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      };
+      return data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || null;
+    });
+  }
+  if ((mode === 'auto' || mode === 'openai') && config.openaiApiKey) {
+    attempts.push(() =>
+      tryOpenAICompat('https://api.openai.com/v1', config.openaiApiKey, config.openaiModel)
+    );
+  }
+  if ((mode === 'auto' || mode === 'groq') && config.groqApiKey) {
+    attempts.push(() =>
+      tryOpenAICompat('https://api.groq.com/openai/v1', config.groqApiKey, config.groqModel)
+    );
+  }
+  if ((mode === 'auto' || mode === 'ollama') && config.ollamaBaseUrl) {
+    attempts.push(async () => {
+      const base = config.ollamaBaseUrl.replace(/\/v1\/?$/, '').replace(/\/$/, '');
+      const res = await fetch(`${base}/api/chat`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${config.openaiApiKey}`,
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          model: config.openaiModel,
-          temperature: 0.2,
+          model: config.ollamaModel,
+          think: false,
+          stream: false,
+          options: { temperature: 0.2 },
           messages: [{ role: 'user', content: prompt }],
         }),
       });
-      if (res.ok) {
-        const data = (await res.json()) as {
-          choices?: Array<{ message?: { content?: string } }>;
-        };
-        answer = data.choices?.[0]?.message?.content?.trim() || null;
-      }
-    } else if (
-      (config.llmProvider === 'auto' || config.llmProvider === 'groq') &&
-      config.groqApiKey
-    ) {
-      const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${config.groqApiKey}`,
-        },
-        body: JSON.stringify({
-          model: config.groqModel,
-          temperature: 0.2,
-          messages: [{ role: 'user', content: prompt }],
-        }),
-      });
-      if (res.ok) {
-        const data = (await res.json()) as {
-          choices?: Array<{ message?: { content?: string } }>;
-        };
-        answer = data.choices?.[0]?.message?.content?.trim() || null;
-      }
-    } else if (
-      (config.llmProvider === 'auto' || config.llmProvider === 'ollama') &&
-      config.ollamaBaseUrl
-    ) {
-      const res = await fetch(
-        `${config.ollamaBaseUrl.replace(/\/$/, '')}/chat/completions`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            model: config.ollamaModel,
-            temperature: 0.2,
-            messages: [{ role: 'user', content: prompt }],
-          }),
-        }
-      );
-      if (res.ok) {
-        const data = (await res.json()) as {
-          choices?: Array<{ message?: { content?: string } }>;
-        };
-        answer = data.choices?.[0]?.message?.content?.trim() || null;
-      }
+      if (!res.ok) throw new Error(`Ollama ${res.status}`);
+      const data = (await res.json()) as { message?: { content?: string } };
+      return data.message?.content?.trim() || null;
+    });
+  }
+
+  for (const run of attempts) {
+    try {
+      answer = await run();
+      if (answer) break;
+    } catch {
+      // Try next provider
     }
-  } catch (err) {
-    console.error('Q&A LLM failed, using excerpt summary fallback:', err);
   }
 
   if (!answer) {

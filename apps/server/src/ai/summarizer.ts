@@ -39,6 +39,7 @@ function formatTranscriptForLLM(segments: TranscriptSegment[]): string {
 
 function stripJsonFences(text: string): string {
   return text
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
     .replace(/^```json\s*/i, '')
     .replace(/^```\s*/i, '')
     .replace(/\s*```$/i, '')
@@ -223,6 +224,33 @@ function validateAndEnrichNotes(
   return MeetingNotesSchema.parse(notes);
 }
 
+async function callOllama(prompt: string): Promise<RawLLMNotes> {
+  const base = config.ollamaBaseUrl.replace(/\/v1\/?$/, '').replace(/\/$/, '');
+  const res = await fetch(`${base}/api/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: config.ollamaModel,
+      think: false,
+      stream: false,
+      format: 'json',
+      options: { temperature: 0.2 },
+      messages: [
+        { role: 'system', content: SYSTEM_PROMPT },
+        { role: 'user', content: prompt },
+      ],
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(`Ollama error ${res.status}: ${await res.text()}`);
+  }
+  const data = (await res.json()) as {
+    message?: { content?: string };
+  };
+  const raw = data.message?.content || '{}';
+  return RawLLMNotesSchema.parse(JSON.parse(stripJsonFences(raw)));
+}
+
 export async function generateMeetingNotes(input: {
   title: string;
   agenda?: string | null;
@@ -243,33 +271,45 @@ ${formatTranscriptForLLM(input.segments)}`;
   const mode = config.llmProvider;
   let raw: RawLLMNotes | null = null;
 
-  try {
-    if ((mode === 'auto' || mode === 'gemini') && config.geminiApiKey) {
-      raw = await callGemini(prompt);
-    } else if ((mode === 'auto' || mode === 'openai') && config.openaiApiKey) {
-      raw = await callOpenAICompatible(
-        'https://api.openai.com/v1',
-        config.openaiApiKey,
-        config.openaiModel,
-        prompt
-      );
-    } else if ((mode === 'auto' || mode === 'groq') && config.groqApiKey) {
-      raw = await callOpenAICompatible(
-        'https://api.groq.com/openai/v1',
-        config.groqApiKey,
-        config.groqModel,
-        prompt
-      );
-    } else if ((mode === 'auto' || mode === 'ollama') && config.ollamaBaseUrl) {
-      raw = await callOpenAICompatible(
-        config.ollamaBaseUrl,
-        '',
-        config.ollamaModel,
-        prompt
-      );
+  const attempts: Array<{ name: string; run: () => Promise<RawLLMNotes> }> = [];
+  if ((mode === 'auto' || mode === 'gemini') && config.geminiApiKey) {
+    attempts.push({ name: 'gemini', run: () => callGemini(prompt) });
+  }
+  if ((mode === 'auto' || mode === 'openai') && config.openaiApiKey) {
+    attempts.push({
+      name: 'openai',
+      run: () =>
+        callOpenAICompatible(
+          'https://api.openai.com/v1',
+          config.openaiApiKey,
+          config.openaiModel,
+          prompt
+        ),
+    });
+  }
+  if ((mode === 'auto' || mode === 'groq') && config.groqApiKey) {
+    attempts.push({
+      name: 'groq',
+      run: () =>
+        callOpenAICompatible(
+          'https://api.groq.com/openai/v1',
+          config.groqApiKey,
+          config.groqModel,
+          prompt
+        ),
+    });
+  }
+  if ((mode === 'auto' || mode === 'ollama') && config.ollamaBaseUrl) {
+    attempts.push({ name: 'ollama', run: () => callOllama(prompt) });
+  }
+
+  for (const attempt of attempts) {
+    try {
+      raw = await attempt.run();
+      break;
+    } catch (err) {
+      console.warn(`LLM provider ${attempt.name} failed, trying next:`, err);
     }
-  } catch (err) {
-    console.error('LLM summarization failed, using deterministic fallback:', err);
   }
 
   if (!raw) {

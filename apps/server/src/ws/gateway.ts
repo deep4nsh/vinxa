@@ -6,7 +6,7 @@ import {
   getMeeting,
   getSpeakers,
 } from '../db.js';
-import { createSpeechProvider, SpeechProvider } from '../stt/index.js';
+import { createSpeechProviderChain, SpeechProvider } from '../stt/index.js';
 
 interface ActiveSession {
   meetingId: string;
@@ -33,76 +33,81 @@ async function getOrCreateSession(
   sessions.set(meetingId, session);
 
   const initProvider = async (sourceType: 'microphone' | 'tab') => {
-    const provider = createSpeechProvider(language, sourceType);
-    provider.onTranscript((ev) => {
-      const nowMs = Date.now();
-      const latencyMs = ev.capturedAtMs ? Math.max(40, nowMs - ev.capturedAtMs) : undefined;
-      const segId = ev.isFinal
-        ? crypto.randomUUID()
-        : `interim_${sourceType}_${ev.speakerId}`;
+    const candidates = createSpeechProviderChain(language, sourceType);
+    let activeProvider: SpeechProvider = candidates[candidates.length - 1];
 
-      if (ev.isFinal) {
-        const saved = addTranscriptSegment({
-          id: segId,
-          meetingId,
-          speakerId: ev.speakerId,
-          sourceType,
-          text: ev.text,
-          startTime: ev.startTime,
-          endTime: ev.endTime,
-          isFinal: true,
-          latencyMs,
-        });
-        broadcast(session, { type: 'transcript', segment: saved });
-        const insight = detectLiveInsight(saved);
-        if (insight) {
-          broadcast(session, { type: 'live_insight', insight });
-        }
-      } else {
-        const speakers = getSpeakers(meetingId);
-        const found = speakers.find((s) => s.speakerId === ev.speakerId);
-        const speakerName =
-          found?.displayName ||
-          (ev.speakerId === 'mic_you'
-            ? 'You'
-            : ev.speakerId.replace(/^speaker_(\d+)$/, (_, n) => `Speaker ${Number(n) + 1}`));
-        broadcast(session, {
-          type: 'transcript',
-          segment: {
+    for (const candidate of candidates) {
+      candidate.onTranscript((ev) => {
+        const nowMs = Date.now();
+        const latencyMs = ev.capturedAtMs ? Math.max(40, nowMs - ev.capturedAtMs) : undefined;
+        const segId = ev.isFinal
+          ? crypto.randomUUID()
+          : `interim_${sourceType}_${ev.speakerId}`;
+
+        if (ev.isFinal) {
+          const saved = addTranscriptSegment({
             id: segId,
             meetingId,
             speakerId: ev.speakerId,
-            speakerName,
             sourceType,
             text: ev.text,
             startTime: ev.startTime,
             endTime: ev.endTime,
-            isFinal: false,
+            isFinal: true,
             latencyMs,
-          },
+          });
+          broadcast(session, { type: 'transcript', segment: saved });
+          const insight = detectLiveInsight(saved);
+          if (insight) {
+            broadcast(session, { type: 'live_insight', insight });
+          }
+        } else {
+          const speakers = getSpeakers(meetingId);
+          const found = speakers.find((s) => s.speakerId === ev.speakerId);
+          const speakerName =
+            found?.displayName ||
+            (ev.speakerId === 'mic_you'
+              ? 'You'
+              : ev.speakerId.startsWith('tab_speaker_')
+                ? `Remote ${Number(ev.speakerId.replace('tab_speaker_', '')) + 1}`
+                : ev.speakerId.replace(/^speaker_(\d+)$/, (_, n) => `Speaker ${Number(n) + 1}`));
+          broadcast(session, {
+            type: 'transcript',
+            segment: {
+              id: segId,
+              meetingId,
+              speakerId: ev.speakerId,
+              speakerName,
+              sourceType,
+              text: ev.text,
+              startTime: ev.startTime,
+              endTime: ev.endTime,
+              isFinal: false,
+              latencyMs,
+            },
+          });
+        }
+      });
+
+      candidate.onError((err) => {
+        broadcast(session, {
+          type: 'error',
+          code: 'STT_ERROR',
+          message: `${candidate.name}: ${err.message}`,
         });
+      });
+
+      try {
+        await candidate.connect();
+        activeProvider = candidate;
+        break;
+      } catch {
+        // Automatically fall back to next configured STT provider
+        await candidate.close().catch(() => {});
       }
-    });
-
-    provider.onError((err) => {
-      broadcast(session, {
-        type: 'error',
-        code: 'STT_ERROR',
-        message: err.message,
-      });
-    });
-
-    try {
-      await provider.connect();
-    } catch (err) {
-      broadcast(session, {
-        type: 'error',
-        code: 'STT_CONNECT_FAILED',
-        message: err instanceof Error ? err.message : 'Failed to connect STT',
-      });
     }
 
-    session.providers.set(sourceType, provider);
+    session.providers.set(sourceType, activeProvider);
   };
 
   await initProvider('microphone');
@@ -215,21 +220,15 @@ export function attachWebSocketGateway(server: http.Server): void {
         return;
       }
 
-      const session = await getOrCreateSession(meetingId, meeting.language);
-      session.clients.add(ws);
+      const pendingMessages: Array<{ data: WebSocket.RawData; isBinary: boolean }> = [];
+      let sessionReady: ActiveSession | null = null;
 
-      const activeProviderName =
-        session.providers.get('microphone')?.name || 'mock';
-
-      ws.send(
-        JSON.stringify({
-          type: 'connection_status',
-          status: 'connected',
-          sttProvider: activeProviderName,
-        })
-      );
-
-      ws.on('message', async (data, isBinary) => {
+      const handleIncoming = (data: WebSocket.RawData, isBinary: boolean) => {
+        if (!sessionReady) {
+          pendingMessages.push({ data, isBinary });
+          return;
+        }
+        const session = sessionReady;
         if (isBinary) {
           const buf = Buffer.isBuffer(data)
             ? data
@@ -311,7 +310,31 @@ export function attachWebSocketGateway(server: http.Server): void {
             })
           );
         }
+      };
+
+      ws.on('message', (data, isBinary) => {
+        handleIncoming(data, isBinary);
       });
+
+      const session = await getOrCreateSession(meetingId, meeting.language);
+      sessionReady = session;
+      session.clients.add(ws);
+
+      const activeProviderName =
+        session.providers.get('microphone')?.name || 'mock';
+
+      ws.send(
+        JSON.stringify({
+          type: 'connection_status',
+          status: 'connected',
+          sttProvider: activeProviderName,
+        })
+      );
+
+      for (const item of pendingMessages) {
+        handleIncoming(item.data, item.isBinary);
+      }
+      pendingMessages.length = 0;
 
       ws.on('close', () => {
         session.clients.delete(ws);
