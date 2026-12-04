@@ -2,14 +2,10 @@ services:
   - type: web
     name: vinxa-api
     runtime: node
-    plan: starter
+    plan: free
     buildCommand: npm ci && npm run build --workspace=packages/shared && npm run build --workspace=apps/server && PLAYWRIGHT_BROWSERS_PATH=.playwright npx playwright install chromium
     startCommand: PLAYWRIGHT_BROWSERS_PATH=.playwright npm run start --workspace=apps/server
     healthCheckPath: /api/health
-    disk:
-      name: vinxa-data
-      mountPath: /opt/render/project/src/apps/server/data
-      sizeGB: 1
     envVars:
       - key: NODE_ENV
         value: production
@@ -53,7 +49,7 @@ services:
   - type: web
     name: vinxa-web
     runtime: node
-    plan: starter
+    plan: free
     buildCommand: npm ci && npm run build --workspace=packages/shared && npm run build --workspace=apps/web
     startCommand: npm run start --workspace=apps/web
     envVars:
