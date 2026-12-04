@@ -9,9 +9,15 @@ import type {
 } from '@vinxa/shared';
 
 export const API_URL =
-  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+  process.env.NEXT_PUBLIC_API_URL ||
+  (typeof window !== 'undefined' && window.location.hostname.endsWith('.vercel.app')
+    ? 'https://vinxa-jn4t.onrender.com'
+    : 'http://localhost:4000');
 export const WS_URL =
-  process.env.NEXT_PUBLIC_WS_URL || 'ws://localhost:4000';
+  process.env.NEXT_PUBLIC_WS_URL ||
+  (typeof window !== 'undefined' && window.location.hostname.endsWith('.vercel.app')
+    ? 'wss://vinxa-jn4t.onrender.com'
+    : 'ws://localhost:4000');
 
 const SESSION_KEY = 'vinxa_session_token';
 
