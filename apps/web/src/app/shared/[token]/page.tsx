@@ -14,6 +14,8 @@ function SharedNotesContent() {
   const params = useParams<{ token: string }>();
   const [meeting, setMeeting] = useState<MeetingDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [pdfError, setPdfError] = useState<string | null>(null);
   const [seekRequest, setSeekRequest] = useState<{ time: number; seq: number } | null>(null);
 
   useEffect(() => {
@@ -70,23 +72,45 @@ function SharedNotesContent() {
           <div className="flex items-center gap-2">
             <button
               type="button"
+              disabled={downloadingPdf}
               onClick={async () => {
-                const res = await fetch(
-                  `${getApiUrl()}/api/shared/${encodeURIComponent(params.token)}/report.pdf`
-                );
-                if (!res.ok) return;
-                const blob = await res.blob();
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = `${meeting.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'meeting'}-report.pdf`;
-                a.click();
-                URL.revokeObjectURL(url);
+                setDownloadingPdf(true);
+                setPdfError(null);
+                try {
+                  const res = await fetch(
+                    `${getApiUrl()}/api/shared/${encodeURIComponent(params.token)}/report.pdf`
+                  );
+                  if (!res.ok) {
+                    const txt = await res.text().catch(() => res.statusText);
+                    setPdfError(txt || `PDF download failed (${res.status})`);
+                    return;
+                  }
+                  const blob = await res.blob();
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `${
+                    meeting.title
+                      .toLowerCase()
+                      .replace(/[^a-z0-9]+/g, '-')
+                      .replace(/^-|-$/g, '') || 'meeting'
+                  }-report.pdf`;
+                  document.body.appendChild(a);
+                  a.click();
+                  a.remove();
+                  setTimeout(() => URL.revokeObjectURL(url), 1000);
+                } catch (err) {
+                  setPdfError(
+                    err instanceof Error ? err.message : 'PDF download failed'
+                  );
+                } finally {
+                  setDownloadingPdf(false);
+                }
               }}
-              className="inline-flex items-center gap-1.5 rounded-full bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
+              className="inline-flex items-center gap-1.5 rounded-full bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
             >
               <Download className="h-3.5 w-3.5" />
-              <span>Download PDF</span>
+              <span>{downloadingPdf ? 'Generating PDF…' : 'Download PDF'}</span>
             </button>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-700 bg-zinc-800 px-3 py-1 text-xs font-medium text-zinc-300">
               <Lock className="h-3 w-3" />
@@ -97,6 +121,11 @@ function SharedNotesContent() {
       </header>
 
       <main className="mx-auto max-w-5xl space-y-6 p-6">
+        {pdfError && (
+          <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-200">
+            {pdfError}
+          </div>
+        )}
         <AudioPlayerBar audioUrl={meeting.audioUrl} seekRequest={seekRequest} />
         <NotesView
           meeting={meeting}
