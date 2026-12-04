@@ -10,7 +10,7 @@ import {
   removeSuperAdmin,
 } from '../db.js';
 import { getSessionUser } from '../auth/google.js';
-import { sendMeetingReport } from '../bot/report.js';
+import { getMeetingPdfForDownload, sendMeetingReport } from '../bot/report.js';
 
 export const adminRouter = Router();
 
@@ -87,6 +87,8 @@ adminRouter.post('/admin/meetings/:id/send-report', async (req, res) => {
   const parsed = z
     .object({
       recipients: z.array(z.string().email()).optional(),
+      includePdf: z.boolean().optional(),
+      includeTranscript: z.boolean().optional(),
     })
     .safeParse(req.body || {});
   if (!parsed.success) {
@@ -98,11 +100,26 @@ adminRouter.post('/admin/meetings/:id/send-report', async (req, res) => {
       meetingId: req.params.id,
       recipients: parsed.data.recipients,
       includeSuperAdmins: true,
+      includePdf: parsed.data.includePdf,
+      includeTranscript: parsed.data.includeTranscript,
     });
     res.json(result);
   } catch (err) {
     res.status(500).json({
       error: err instanceof Error ? err.message : 'Failed to send report',
+    });
+  }
+});
+
+adminRouter.get('/admin/meetings/:id/report.pdf', async (req, res) => {
+  try {
+    const { filename, buffer } = await getMeetingPdfForDownload({ meetingId: req.params.id });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.send(buffer);
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Failed to generate PDF',
     });
   }
 });

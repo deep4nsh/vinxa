@@ -4,8 +4,9 @@ import { config } from '../config.js';
 import { getBotSession, listBotSessions } from '../db.js';
 import { getSessionUser } from '../auth/google.js';
 import { launchMeetBot, leaveMeetBot } from '../bot/manager.js';
+import { openBotLoginWindow } from '../bot/playwright-bot.js';
 import { handleRecallWebhook } from '../bot/recall-bot.js';
-import { sendMeetingReport } from '../bot/report.js';
+import { getMeetingPdfForDownload, sendMeetingReport } from '../bot/report.js';
 
 export const botRouter = Router();
 
@@ -19,6 +20,18 @@ function requireBotAuth(req: Request, res: Response, next: NextFunction): void {
 
 botRouter.use('/bot/join', requireBotAuth);
 botRouter.use('/bot/sessions', requireBotAuth);
+botRouter.use('/bot/login', requireBotAuth);
+
+botRouter.post('/bot/login', async (_req, res) => {
+  try {
+    await openBotLoginWindow();
+    res.json({ ok: true, message: 'Bot Chrome window opened. Sign into Google there.' });
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Failed to open bot login window',
+    });
+  }
+});
 
 const AttendeeSchema = z.object({
   email: z.string().email(),
@@ -103,6 +116,8 @@ botRouter.post('/bot/sessions/:id/send-report', async (req, res) => {
   const parsed = z
     .object({
       recipients: z.array(z.string().email()).optional(),
+      includePdf: z.boolean().optional(),
+      includeTranscript: z.boolean().optional(),
     })
     .safeParse(req.body || {});
   if (!parsed.success) {
@@ -114,11 +129,26 @@ botRouter.post('/bot/sessions/:id/send-report', async (req, res) => {
     const result = await sendMeetingReport({
       botId: req.params.id,
       recipients: parsed.data.recipients,
+      includePdf: parsed.data.includePdf,
+      includeTranscript: parsed.data.includeTranscript,
     });
     res.json(result);
   } catch (err) {
     res.status(500).json({
       error: err instanceof Error ? err.message : 'Failed to send report',
+    });
+  }
+});
+
+botRouter.get('/bot/sessions/:id/report.pdf', async (req, res) => {
+  try {
+    const { filename, buffer } = await getMeetingPdfForDownload({ botId: req.params.id });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.send(buffer);
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Failed to generate PDF',
     });
   }
 });

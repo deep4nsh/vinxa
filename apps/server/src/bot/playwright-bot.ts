@@ -177,6 +177,7 @@ export async function startPlaywrightBot(input: {
 
     // Hook RTCPeerConnection before Meet scripts load to tap all remote audio tracks
     await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
       const OrigRTC = window.RTCPeerConnection;
       if (!OrigRTC) return;
       let audioCtx: AudioContext | null = null;
@@ -275,39 +276,46 @@ export async function startPlaywrightBot(input: {
       try {
         // 1. Pre-join: only run before the bot has entered the call
         if (!bot.hasJoined) {
-          await page.evaluate((botDisplayName: string) => {
-            const dismissBtn = Array.from(document.querySelectorAll('button')).find((b) =>
-              /dismiss|got it|continue without/i.test(b.textContent || '')
-            );
-            if (dismissBtn) (dismissBtn as HTMLButtonElement).click();
+          await page
+            .evaluate(() => {
+              const dismissBtn = Array.from(document.querySelectorAll('button')).find((b) =>
+                /dismiss|got it|continue without/i.test(b.textContent || '')
+              );
+              if (dismissBtn) (dismissBtn as HTMLButtonElement).click();
 
-            const nameInput = document.querySelector(
-              'input[placeholder*="name" i], input[aria-label*="Your name" i]'
-            ) as HTMLInputElement | null;
-            if (nameInput && !nameInput.value) {
-              nameInput.focus();
-              nameInput.value = botDisplayName;
-              nameInput.dispatchEvent(new Event('input', { bubbles: true }));
+              const mediaButtons = document.querySelectorAll(
+                '[aria-label*="Turn off microphone" i], [aria-label*="Turn off camera" i]'
+              );
+              mediaButtons.forEach((btn) => (btn as HTMLButtonElement).click());
+            })
+            .catch(() => {});
+
+          const nameLocator = page
+            .locator('input[placeholder*="name" i], input[aria-label*="Your name" i]')
+            .first();
+          if ((await nameLocator.count()) > 0 && (await nameLocator.isVisible().catch(() => false))) {
+            const currentVal = await nameLocator.inputValue().catch(() => '');
+            if (!currentVal) {
+              await nameLocator.fill(config.botName).catch(() => {});
             }
+          }
 
-            // Mute mic & camera before joining
-            const mediaButtons = document.querySelectorAll(
-              '[aria-label*="Turn off microphone" i], [aria-label*="Turn off camera" i]'
-            );
-            mediaButtons.forEach((btn) => (btn as HTMLButtonElement).click());
-
-            const joinBtn = Array.from(document.querySelectorAll('button')).find((b) =>
-              /^(join now|ask to join)$/i.test((b.textContent || '').trim())
-            );
-            if (joinBtn && !(joinBtn as HTMLButtonElement).disabled) {
-              (joinBtn as HTMLButtonElement).click();
-            }
-          }, config.botName);
+          const joinLocator = page
+            .locator('button:has-text("Join now"), button:has-text("Ask to join")')
+            .first();
+          if (
+            (await joinLocator.count()) > 0 &&
+            (await joinLocator.isVisible().catch(() => false)) &&
+            (await joinLocator.isEnabled().catch(() => false))
+          ) {
+            await joinLocator.click().catch(() => {});
+          }
         }
 
         // 2. Inspect live Meet state (waiting room, in call, ended, participants, speaker, captions, chat)
         const state = await page.evaluate(() => {
           const bodyText = document.body?.innerText || '';
+          const isBlocked = /you can't join this video call|sign in to join/i.test(bodyText);
           const isWaiting = /asking to be let in|waiting for someone to let you in/i.test(bodyText);
           const isEnded =
             /you left the meeting|the meeting has ended|you were removed from the meeting/i.test(
@@ -365,6 +373,7 @@ export async function startPlaywrightBot(input: {
           });
 
           return {
+            isBlocked,
             isWaiting,
             isEnded,
             inCall,
@@ -374,6 +383,17 @@ export async function startPlaywrightBot(input: {
             chats,
           };
         });
+
+        if (state.isBlocked) {
+          updateBotSession(botId, {
+            status: 'failed',
+            error:
+              'Google Meet blocked anonymous guest join. Sign into a Google account in the bot Chrome profile (set BOT_HEADLESS=false in .env and restart) so the bot can join.',
+            endedAt: new Date().toISOString(),
+          });
+          await leavePlaywrightBot(botId);
+          return;
+        }
 
         if (state.isEnded) {
           await leavePlaywrightBot(botId);
@@ -497,6 +517,18 @@ export async function startPlaywrightBot(input: {
     });
     await leavePlaywrightBot(botId);
   }
+}
+
+export async function openBotLoginWindow(): Promise<void> {
+  const context = await acquireSharedContext();
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+  });
+  await page.goto('https://accounts.google.com', {
+    waitUntil: 'domcontentloaded',
+    timeout: 30_000,
+  });
 }
 
 export async function leavePlaywrightBot(botId: string): Promise<void> {

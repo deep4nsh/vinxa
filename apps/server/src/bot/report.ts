@@ -9,6 +9,7 @@ import {
 } from '../db.js';
 import { generateMeetingNotes } from '../ai/summarizer.js';
 import { config } from '../config.js';
+import { generateMeetingPdfBuffer } from './pdf.js';
 
 function escapeHtml(text: string): string {
   return text
@@ -27,7 +28,8 @@ function formatTimestampSec(sec: number): string {
 
 export function buildMeetingReportHtml(
   meeting: MeetingDetail,
-  bot: BotSession | null
+  bot: BotSession | null,
+  includeTranscript = true
 ): string {
   const notes = meeting.notes;
   const participants = bot?.participants?.length
@@ -41,8 +43,8 @@ export function buildMeetingReportHtml(
 
   const listItems = (items: string[], emptyText: string) =>
     items.length > 0
-      ? `<ul style="margin:8px 0 0;padding-left:20px;color:#d4d4d8;">${items
-          .map((i) => `<li style="margin:4px 0;">${escapeHtml(i)}</li>`)
+      ? `<ul style="margin:8px 0 0;padding-left:20px;color:#d4d4f8;">${items
+          .map((i) => `<li style="margin:5px 0;color:#e4e4e7;">${escapeHtml(i)}</li>`)
           .join('')}</ul>`
       : `<p style="margin:6px 0 0;color:#71717a;font-size:13px;">${emptyText}</p>`;
 
@@ -56,23 +58,31 @@ export function buildMeetingReportHtml(
 
   const actionsHtml =
     notes && notes.actionItems.length > 0
-      ? `<ul style="margin:8px 0 0;padding-left:20px;color:#d4d4d8;">${notes.actionItems
+      ? `<div style="margin-top:8px;">${notes.actionItems
           .map((a) => {
-            const meta = [a.owner ? `Owner: ${a.owner}` : null, a.deadline ? `Due: ${a.deadline}` : null]
-              .filter(Boolean)
-              .join(' • ');
-            return `<li style="margin:4px 0;">${escapeHtml(a.task)}${
-              meta ? ` <span style="color:#a1a1aa;font-size:12px;">(${escapeHtml(meta)})</span>` : ''
-            }</li>`;
+            const ownerBadge = a.owner
+              ? `<span style="display:inline-block;background:#312e81;color:#c7d2fe;padding:2px 8px;border-radius:999px;font-size:11px;margin-right:6px;">${escapeHtml(
+                  a.owner
+                )}</span>`
+              : '';
+            const dueBadge = a.deadline
+              ? `<span style="display:inline-block;background:#064e3b;color:#a7f3d0;padding:2px 8px;border-radius:999px;font-size:11px;">Due: ${escapeHtml(
+                  a.deadline
+                )}</span>`
+              : '';
+            return `<div style="background:#18181b;border:1px solid #27272a;border-radius:8px;padding:10px 12px;margin:6px 0;">
+              <div style="color:#f4f4f5;font-size:13px;font-weight:500;">${escapeHtml(a.task)}</div>
+              ${ownerBadge || dueBadge ? `<div style="margin-top:6px;">${ownerBadge}${dueBadge}</div>` : ''}
+            </div>`;
           })
-          .join('')}</ul>`
+          .join('')}</div>`
       : `<p style="margin:6px 0 0;color:#71717a;font-size:13px;">No action items recorded.</p>`;
 
   const chatHtml =
     bot && bot.chatMessages.length > 0
       ? `<div style="margin-top:20px;">
-          <h3 style="margin:0 0 6px;font-size:14px;color:#a5b4fc;text-transform:uppercase;letter-spacing:0.05em;">In-Call Chat</h3>
-          <div style="background:#18181b;border:1px solid #27272a;border-radius:8px;padding:12px;font-size:13px;color:#d4d4d8;">
+          <h3 style="margin:0 0 6px;font-size:12px;color:#a5b4fc;text-transform:uppercase;letter-spacing:0.08em;">In-Call Chat</h3>
+          <div style="background:#18181b;border:1px solid #27272a;border-radius:10px;padding:12px;font-size:13px;color:#d4d4d8;">
             ${bot.chatMessages
               .map(
                 (c) =>
@@ -85,57 +95,88 @@ export function buildMeetingReportHtml(
         </div>`
       : '';
 
+  const transcriptHtml = includeTranscript
+    ? `<div style="margin-top:22px;">
+        <h3 style="margin:0 0 8px;font-size:12px;color:#a5b4fc;text-transform:uppercase;letter-spacing:0.08em;">Full Transcript (${meeting.segments.length} segments)</h3>
+        ${
+          meeting.segments.length > 0
+            ? `<div style="background:#18181b;border:1px solid #27272a;border-radius:10px;padding:14px;max-height:520px;overflow:auto;font-size:13px;line-height:1.55;color:#d4d4d8;">
+                ${meeting.segments
+                  .map(
+                    (seg) =>
+                      `<div style="margin:6px 0;padding-bottom:6px;border-bottom:1px dashed #27272a;"><span style="color:#71717a;font-family:monospace;font-size:11px;">[${formatTimestampSec(
+                        seg.startTime
+                      )}]</span> <strong style="color:#c7d2fe;">${escapeHtml(
+                        seg.speakerName
+                      )}:</strong> ${escapeHtml(seg.text)}</div>`
+                  )
+                  .join('')}
+              </div>`
+            : `<p style="margin:6px 0 0;color:#71717a;font-size:13px;">No transcript segments recorded.</p>`
+        }
+      </div>`
+    : '';
+
   return `
-    <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:640px;margin:0 auto;padding:28px;background:#09090b;color:#f4f4f5;border-radius:14px;border:1px solid #27272a;">
-      <div style="border-bottom:1px solid #27272a;padding-bottom:16px;margin-bottom:20px;">
-        <div style="font-size:12px;color:#818cf8;font-weight:600;text-transform:uppercase;letter-spacing:0.08em;">Vinxa Meeting Report</div>
-        <h1 style="margin:6px 0 4px;font-size:22px;color:#fff;">${escapeHtml(meeting.title)}</h1>
-        <div style="font-size:13px;color:#a1a1aa;">
+    <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:660px;margin:0 auto;padding:28px;background:#09090b;color:#f4f4f5;border-radius:16px;border:1px solid #27272a;">
+      <div style="background:linear-gradient(135deg,#312e81 0%,#4f46e5 60%,#059669 100%);padding:22px 24px;border-radius:12px;margin-bottom:22px;">
+        <div style="font-size:11px;color:#e0e7ff;font-weight:700;text-transform:uppercase;letter-spacing:0.12em;">Vinxa • Escape Bot Report</div>
+        <h1 style="margin:6px 0 6px;font-size:22px;color:#fff;font-weight:800;">${escapeHtml(meeting.title)}</h1>
+        <div style="font-size:13px;color:#e0e7ff;">
           ${new Date(meeting.startedAt).toLocaleString()}
           ${meeting.durationSec ? ` • ${Math.max(1, Math.round(meeting.durationSec / 60))} min` : ''}
-          ${bot?.meetingUrl ? ` • <a href="${escapeHtml(bot.meetingUrl)}" style="color:#818cf8;">Meet Link</a>` : ''}
+          ${bot?.meetingUrl ? ` • <a href="${escapeHtml(bot.meetingUrl)}" style="color:#fff;text-decoration:underline;">Meet Link</a>` : ''}
         </div>
       </div>
 
       <div style="margin-bottom:18px;">
-        <h3 style="margin:0 0 6px;font-size:14px;color:#a5b4fc;text-transform:uppercase;letter-spacing:0.05em;">Participants (${uniqueParticipants.length})</h3>
-        <p style="margin:0;font-size:14px;color:#e4e4e7;">${
-          uniqueParticipants.length > 0
-            ? uniqueParticipants.map(escapeHtml).join(', ')
-            : 'No participants detected'
-        }</p>
+        <h3 style="margin:0 0 8px;font-size:12px;color:#a5b4fc;text-transform:uppercase;letter-spacing:0.08em;">Participants (${uniqueParticipants.length})</h3>
+        <div>
+          ${
+            uniqueParticipants.length > 0
+              ? uniqueParticipants
+                  .map(
+                    (p) =>
+                      `<span style="display:inline-block;background:#1e1b4b;border:1px solid #3730a3;color:#e0e7ff;padding:3px 10px;border-radius:999px;font-size:12px;margin:2px 4px 2px 0;">${escapeHtml(
+                        p
+                      )}</span>`
+                  )
+                  .join('')
+              : '<span style="color:#71717a;font-size:13px;">No participants detected</span>'
+          }
+        </div>
       </div>
 
-      <div style="margin-bottom:18px;">
-        <h3 style="margin:0 0 6px;font-size:14px;color:#a5b4fc;text-transform:uppercase;letter-spacing:0.05em;">Summary</h3>
-        <p style="margin:0;font-size:14px;line-height:1.6;color:#d4d4d8;">${escapeHtml(
-          notes?.summary || 'Transcript captured. Open the full report in Vinxa for details.'
+      <div style="margin-bottom:18px;background:#18181b;border:1px solid #27272a;border-radius:10px;padding:14px 16px;">
+        <h3 style="margin:0 0 6px;font-size:12px;color:#a5b4fc;text-transform:uppercase;letter-spacing:0.08em;">Executive Summary</h3>
+        <p style="margin:0;font-size:14px;line-height:1.6;color:#e4e4e7;">${escapeHtml(
+          notes?.summary || 'Transcript captured. See the attached PDF and full transcript below.'
         )}</p>
       </div>
 
       ${
         notes && notes.discussionPoints.length > 0
           ? `<div style="margin-bottom:18px;">
-              <h3 style="margin:0 0 6px;font-size:14px;color:#a5b4fc;text-transform:uppercase;letter-spacing:0.05em;">Key Discussion Points</h3>
+              <h3 style="margin:0 0 6px;font-size:12px;color:#a5b4fc;text-transform:uppercase;letter-spacing:0.08em;">Key Discussion Points</h3>
               ${listItems(notes.discussionPoints, '')}
             </div>`
           : ''
       }
 
       <div style="margin-bottom:18px;">
-        <h3 style="margin:0 0 6px;font-size:14px;color:#a5b4fc;text-transform:uppercase;letter-spacing:0.05em;">Decisions</h3>
+        <h3 style="margin:0 0 6px;font-size:12px;color:#a5b4fc;text-transform:uppercase;letter-spacing:0.08em;">Decisions</h3>
         ${decisionsHtml}
       </div>
 
       <div style="margin-bottom:18px;">
-        <h3 style="margin:0 0 6px;font-size:14px;color:#a5b4fc;text-transform:uppercase;letter-spacing:0.05em;">Action Items</h3>
+        <h3 style="margin:0 0 6px;font-size:12px;color:#a5b4fc;text-transform:uppercase;letter-spacing:0.08em;">Action Items</h3>
         ${actionsHtml}
       </div>
 
       ${
         notes && notes.unresolvedQuestions.length > 0
           ? `<div style="margin-bottom:18px;">
-              <h3 style="margin:0 0 6px;font-size:14px;color:#a5b4fc;text-transform:uppercase;letter-spacing:0.05em;">Unresolved Questions</h3>
+              <h3 style="margin:0 0 6px;font-size:12px;color:#a5b4fc;text-transform:uppercase;letter-spacing:0.08em;">Unresolved Questions</h3>
               ${listItems(
                 notes.unresolvedQuestions.map((q) => q.question),
                 ''
@@ -145,31 +186,13 @@ export function buildMeetingReportHtml(
       }
 
       ${chatHtml}
+      ${transcriptHtml}
 
-      <div style="margin-top:20px;">
-        <h3 style="margin:0 0 8px;font-size:14px;color:#a5b4fc;text-transform:uppercase;letter-spacing:0.05em;">Full Transcript (${meeting.segments.length} segments)</h3>
-        ${
-          meeting.segments.length > 0
-            ? `<div style="background:#18181b;border:1px solid #27272a;border-radius:8px;padding:12px;max-height:480px;overflow:auto;font-size:13px;line-height:1.5;color:#d4d4d8;">
-                ${meeting.segments
-                  .map(
-                    (seg) =>
-                      `<div style="margin:6px 0;"><span style="color:#71717a;font-family:monospace;font-size:11px;">[${formatTimestampSec(
-                        seg.startTime
-                      )}]</span> <strong style="color:#fff;">${escapeHtml(
-                        seg.speakerName
-                      )}:</strong> ${escapeHtml(seg.text)}</div>`
-                  )
-                  .join('')}
-              </div>`
-            : `<p style="margin:6px 0 0;color:#71717a;font-size:13px;">No transcript segments recorded.</p>`
-        }
-      </div>
-
-      <div style="margin-top:24px;padding-top:16px;border-top:1px solid #27272a;text-align:center;">
-        <a href="${escapeHtml(shareUrl)}" style="display:inline-block;background:#4f46e5;color:#fff;text-decoration:none;padding:11px 22px;border-radius:8px;font-weight:600;font-size:14px;">
-          View Full Transcript & Notes in Vinxa
+      <div style="margin-top:26px;padding-top:18px;border-top:1px solid #27272a;text-align:center;">
+        <a href="${escapeHtml(shareUrl)}" style="display:inline-block;background:linear-gradient(135deg,#4f46e5,#059669);color:#fff;text-decoration:none;padding:12px 24px;border-radius:10px;font-weight:700;font-size:14px;">
+          Open Interactive Report in Vinxa
         </a>
+        <div style="margin-top:10px;font-size:11px;color:#71717a;">PDF report attached • Powered by Vinxa &amp; Escape Bot</div>
       </div>
     </div>
   `;
@@ -190,14 +213,42 @@ export async function ensureBotMeetingNotes(meetingId: string): Promise<MeetingD
   return detail;
 }
 
+export async function getMeetingPdfForDownload(input: {
+  botId?: string;
+  meetingId?: string;
+}): Promise<{ filename: string; buffer: Buffer }> {
+  const bot = input.botId
+    ? getBotSession(input.botId)
+    : input.meetingId
+      ? getBotSessionByMeetingId(input.meetingId)
+      : null;
+  const targetMeetingId = bot?.meetingId || input.meetingId;
+  if (!targetMeetingId) {
+    throw new Error('Bot session or meeting not found');
+  }
+  const meeting = await ensureBotMeetingNotes(targetMeetingId);
+  if (!meeting) {
+    throw new Error('Meeting not found');
+  }
+  const buffer = await generateMeetingPdfBuffer(meeting, bot);
+  const slug = meeting.title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '') || 'meeting';
+  return { filename: `${slug}-report.pdf`, buffer };
+}
+
 export async function sendMeetingReport(input: {
   botId?: string;
   meetingId?: string;
   recipients?: string[];
   includeSuperAdmins?: boolean;
+  includePdf?: boolean;
+  includeTranscript?: boolean;
 }): Promise<{
   sent: boolean;
   provider: string;
+  pdfAttached: boolean;
   recipients: string[];
   sentTo: string[];
   failedTo: Array<{ email: string; error: string }>;
@@ -256,12 +307,31 @@ export async function sendMeetingReport(input: {
   const memberRecipients = Array.from(memberSet);
   const adminRecipients = Array.from(adminSet).filter((e) => !memberSet.has(e));
   const recipients = Array.from(new Set([...memberRecipients, ...adminRecipients]));
-  const html = buildMeetingReportHtml(meeting, bot);
+  const html = buildMeetingReportHtml(meeting, bot, input.includeTranscript !== false);
+
+  let pdfAttachment: { filename: string; content: string } | null = null;
+  if (input.includePdf !== false) {
+    try {
+      const pdfBuf = await generateMeetingPdfBuffer(meeting, bot);
+      const slug =
+        meeting.title
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-|-$/g, '') || 'meeting';
+      pdfAttachment = {
+        filename: `${slug}-report.pdf`,
+        content: pdfBuf.toString('base64'),
+      };
+    } catch (err) {
+      console.warn('PDF generation skipped:', err);
+    }
+  }
 
   if (recipients.length === 0) {
     return {
       sent: false,
       provider: 'none',
+      pdfAttached: Boolean(pdfAttachment),
       recipients: [],
       sentTo: [],
       failedTo: [],
@@ -291,8 +361,9 @@ export async function sendMeetingReport(input: {
           body: JSON.stringify({
             from: fromEmail,
             to: [to],
-            subject: `Meeting Transcript & Report: ${meeting.title}`,
+            subject: `Meeting Transcript & PDF Report: ${meeting.title}`,
             html,
+            ...(pdfAttachment ? { attachments: [pdfAttachment] } : {}),
           }),
         });
         if (!res.ok) {
@@ -314,6 +385,7 @@ export async function sendMeetingReport(input: {
     return {
       sent: sentTo.length > 0,
       provider: 'resend',
+      pdfAttached: Boolean(pdfAttachment),
       recipients,
       sentTo,
       failedTo,
@@ -332,6 +404,7 @@ export async function sendMeetingReport(input: {
   return {
     sent: false,
     provider: 'preview',
+    pdfAttached: Boolean(pdfAttachment),
     recipients,
     sentTo: [],
     failedTo: [],

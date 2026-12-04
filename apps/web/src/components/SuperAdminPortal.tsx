@@ -20,6 +20,7 @@ import type {
   SuperAdmin,
 } from '@vinxa/shared';
 import { API_URL } from '@/lib/api';
+import { SendReportModal } from '@/components/SendReportModal';
 
 interface SuperAdminPortalProps {
   onOpenMeeting: (meetingId: string) => void;
@@ -46,6 +47,7 @@ export function SuperAdminPortal({ onOpenMeeting }: SuperAdminPortalProps) {
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [showReportModal, setShowReportModal] = useState(false);
 
   const loadPortalData = async () => {
     try {
@@ -377,11 +379,11 @@ export function SuperAdminPortal({ onOpenMeeting }: SuperAdminPortalProps) {
                   </button>
                   <button
                     disabled={busy}
-                    onClick={() => handleSendReport(selectedDetail.meeting.id)}
+                    onClick={() => setShowReportModal(true)}
                     className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
                   >
                     <Send className="h-3.5 w-3.5" />
-                    <span>Send Report &amp; Transcript</span>
+                    <span>Send PDF &amp; Transcript</span>
                   </button>
                 </div>
               </div>
@@ -456,6 +458,15 @@ export function SuperAdminPortal({ onOpenMeeting }: SuperAdminPortalProps) {
           )}
         </div>
       </div>
+      {showReportModal && selectedDetail && (
+        <SendReportModal
+          title={selectedDetail.meeting.title}
+          endpointUrl={`${API_URL}/api/admin/meetings/${selectedDetail.meeting.id}/send-report`}
+          pdfUrl={`${API_URL}/api/admin/meetings/${selectedDetail.meeting.id}/report.pdf`}
+          initialAttendees={selectedDetail.botSession?.attendees || []}
+          onClose={() => setShowReportModal(false)}
+        />
+      )}
     </div>
   );
 }

@@ -25,6 +25,7 @@ import type { AudioSourceMode, BotAttendee, BotSession, Meeting } from '@vinxa/s
 import { API_URL } from '@/lib/api';
 import { formatTime } from '@/lib/format';
 import { detectPlatformFromText } from '@/hooks/useAudioRecorder';
+import { SendReportModal } from '@/components/SendReportModal';
 
 export interface CalendarEventItem {
   uid: string;
@@ -197,6 +198,7 @@ export function CalendarView({
   const [botTitleInput, setBotTitleInput] = useState('');
   const [botBusy, setBotBusy] = useState(false);
   const [botBanner, setBotBanner] = useState<string | null>(null);
+  const [reportModalBot, setReportModalBot] = useState<BotSession | null>(null);
 
   const loadBotSessions = async () => {
     try {
@@ -265,6 +267,24 @@ export function CalendarView({
       });
       await loadBotSessions();
       await onRefresh();
+    } finally {
+      setBotBusy(false);
+    }
+  };
+
+  const handleBotLogin = async () => {
+    setBotBusy(true);
+    try {
+      const res = await fetch(`${API_URL}/api/bot/login`, {
+        method: 'POST',
+        credentials: 'include',
+      });
+      const data = await res.json();
+      setBotBanner(
+        res.ok
+          ? data.message || 'Bot Chrome window opened — sign into Google there.'
+          : data.error || 'Failed to open bot login window'
+      );
     } finally {
       setBotBusy(false);
     }
@@ -1013,6 +1033,14 @@ export function CalendarView({
             <Bot className="h-3.5 w-3.5" />
             <span>Send Bot to Meet</span>
           </button>
+          <button
+            disabled={botBusy}
+            onClick={handleBotLogin}
+            title="Open the bot Chrome window once to sign into a Google account"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800 disabled:opacity-50"
+          >
+            <span>Bot Google Sign-In</span>
+          </button>
           {botBanner && (
             <span className="text-xs text-emerald-300">{botBanner}</span>
           )}
@@ -1082,18 +1110,18 @@ export function CalendarView({
                         <FileText className="h-2.5 w-2.5" />
                         <span>Notes</span>
                       </button>
-                      {b.attendees.length > 0 && (
-                        <button
-                          disabled={botBusy}
-                          onClick={() => handleSendBotReport(b.id)}
-                          className="inline-flex items-center gap-1 rounded bg-indigo-600 px-2 py-0.5 text-[11px] font-medium text-white hover:bg-indigo-500"
-                        >
-                          <Send className="h-2.5 w-2.5" />
-                          <span>
-                            {b.reportSentAt ? 'Resend Report' : `Send Report (${b.attendees.length})`}
-                          </span>
-                        </button>
-                      )}
+                      <button
+                        disabled={botBusy}
+                        onClick={() => setReportModalBot(b)}
+                        className="inline-flex items-center gap-1 rounded bg-indigo-600 px-2 py-0.5 text-[11px] font-medium text-white hover:bg-indigo-500"
+                      >
+                        <Send className="h-2.5 w-2.5" />
+                        <span>
+                          {b.reportSentAt
+                            ? 'Resend PDF & Transcript'
+                            : `Send Report (${b.attendees.length})`}
+                        </span>
+                      </button>
                     </>
                   )}
                 </div>
@@ -1659,6 +1687,16 @@ export function CalendarView({
             </div>
           </div>
         </div>
+      )}
+      {reportModalBot && (
+        <SendReportModal
+          title={reportModalBot.title}
+          endpointUrl={`${API_URL}/api/bot/sessions/${reportModalBot.id}/send-report`}
+          pdfUrl={`${API_URL}/api/bot/sessions/${reportModalBot.id}/report.pdf`}
+          initialAttendees={reportModalBot.attendees}
+          onClose={() => setReportModalBot(null)}
+          onSent={() => void loadBotSessions()}
+        />
       )}
     </div>
   );
